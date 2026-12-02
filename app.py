@@ -22,6 +22,7 @@ pages = {
         st.Page("views/session.py", title="Session Analysis", icon="🏁"),
         st.Page("views/telemetry.py", title="Telemetry Lab", icon="📈"),
         st.Page("views/replay.py", title="Race Replay", icon="🎬"),
+        st.Page("views/race_mode.py", title="Race Mode (play)", icon="🎮"),
     ],
     "Championship": [
         st.Page("views/standings.py", title="Standings", icon="🏆"),
