@@ -46,6 +46,14 @@ def load_session(year: int, gp, session_type: str, telemetry: bool = True):
     """Loads an F1 session (cached in memory + on disk)."""
     session = fastf1.get_session(year, gp, session_type)
     session.load(laps=True, telemetry=telemetry, weather=True, messages=True)
+    # FastF1 doesn't raise when a session has no data (future race, timing not published yet, or the
+    # source was down): it just leaves .laps unloaded. Raise so the empty session isn't cached.
+    try:
+        laps = session.laps
+    except Exception:
+        laps = None
+    if laps is None or len(laps) == 0:
+        raise RuntimeError("no timing data has been published for this session")
     return session
 
 

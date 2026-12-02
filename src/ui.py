@@ -57,7 +57,8 @@ def load_or_stop(year: int, rnd: int, sess: str, telemetry: bool = True):
         try:
             return f1_data.load_session(year, rnd, sess, telemetry)
         except Exception as exc:
-            st.error(f"Session data isn't available yet: {exc}")
+            st.info(f"🕒 No data for {year} round {rnd} · {sess} yet ({exc}). Timing data usually appears "
+                    "30–60 minutes after a session ends – try again later or pick an earlier race in the sidebar.")
             st.stop()
 
 
