@@ -5,9 +5,11 @@ cache/
 data/
 *.pkl
 *.csv
+*.ff1pkl
+*.sqlite
 
 # --- PYTHON ---
-# These are internal files Python creates to run your code. 
+# These are internal files Python creates to run your code.
 # You don't need these on the website.
 __pycache__/
 *.pyc
@@ -20,8 +22,7 @@ venv/
 pip-log.txt
 
 # --- STREAMLIT ---
-# Keeps your local settings and secrets from being public.
-.streamlit/config.toml
+# config.toml (theme) is committed; secrets stay private.
 .streamlit/secrets.toml
 
 # --- OPERATING SYSTEMS ---
