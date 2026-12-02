@@ -1,0 +1,1310 @@
+{
+ "drivers": [
+  {
+   "season": 1950,
+   "driverId": "farina",
+   "driver": "Nino Farina",
+   "nationality": "Italian",
+   "constructor": "Alfa Romeo",
+   "constructorId": "alfa",
+   "points": 30.0,
+   "wins": 3
+  },
+  {
+   "season": 1951,
+   "driverId": "fangio",
+   "driver": "Juan Fangio",
+   "nationality": "Argentine",
+   "constructor": "Alfa Romeo",
+   "constructorId": "alfa",
+   "points": 31.0,
+   "wins": 3
+  },
+  {
+   "season": 1952,
+   "driverId": "ascari",
+   "driver": "Alberto Ascari",
+   "nationality": "Italian",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 36.0,
+   "wins": 6
+  },
+  {
+   "season": 1953,
+   "driverId": "ascari",
+   "driver": "Alberto Ascari",
+   "nationality": "Italian",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 34.5,
+   "wins": 5
+  },
+  {
+   "season": 1954,
+   "driverId": "fangio",
+   "driver": "Juan Fangio",
+   "nationality": "Argentine",
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "points": 42.0,
+   "wins": 6
+  },
+  {
+   "season": 1955,
+   "driverId": "fangio",
+   "driver": "Juan Fangio",
+   "nationality": "Argentine",
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "points": 40.0,
+   "wins": 4
+  },
+  {
+   "season": 1956,
+   "driverId": "fangio",
+   "driver": "Juan Fangio",
+   "nationality": "Argentine",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 30.0,
+   "wins": 3
+  },
+  {
+   "season": 1957,
+   "driverId": "fangio",
+   "driver": "Juan Fangio",
+   "nationality": "Argentine",
+   "constructor": "Maserati",
+   "constructorId": "maserati",
+   "points": 40.0,
+   "wins": 4
+  },
+  {
+   "season": 1958,
+   "driverId": "hawthorn",
+   "driver": "Mike Hawthorn",
+   "nationality": "British",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 42.0,
+   "wins": 1
+  },
+  {
+   "season": 1959,
+   "driverId": "jack_brabham",
+   "driver": "Jack Brabham",
+   "nationality": "Australian",
+   "constructor": "Cooper-Climax",
+   "constructorId": "cooper-climax",
+   "points": 31.0,
+   "wins": 2
+  },
+  {
+   "season": 1960,
+   "driverId": "jack_brabham",
+   "driver": "Jack Brabham",
+   "nationality": "Australian",
+   "constructor": "Cooper-Climax",
+   "constructorId": "cooper-climax",
+   "points": 43.0,
+   "wins": 5
+  },
+  {
+   "season": 1961,
+   "driverId": "phil_hill",
+   "driver": "Phil Hill",
+   "nationality": "American",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 34.0,
+   "wins": 2
+  },
+  {
+   "season": 1962,
+   "driverId": "hill",
+   "driver": "Graham Hill",
+   "nationality": "British",
+   "constructor": "BRM",
+   "constructorId": "brm",
+   "points": 42.0,
+   "wins": 4
+  },
+  {
+   "season": 1963,
+   "driverId": "clark",
+   "driver": "Jim Clark",
+   "nationality": "British",
+   "constructor": "Lotus-Climax",
+   "constructorId": "lotus-climax",
+   "points": 54.0,
+   "wins": 7
+  },
+  {
+   "season": 1964,
+   "driverId": "surtees",
+   "driver": "John Surtees",
+   "nationality": "British",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 40.0,
+   "wins": 2
+  },
+  {
+   "season": 1965,
+   "driverId": "clark",
+   "driver": "Jim Clark",
+   "nationality": "British",
+   "constructor": "Lotus-Climax",
+   "constructorId": "lotus-climax",
+   "points": 54.0,
+   "wins": 6
+  },
+  {
+   "season": 1966,
+   "driverId": "jack_brabham",
+   "driver": "Jack Brabham",
+   "nationality": "Australian",
+   "constructor": "Brabham-Repco",
+   "constructorId": "brabham-repco",
+   "points": 42.0,
+   "wins": 4
+  },
+  {
+   "season": 1967,
+   "driverId": "hulme",
+   "driver": "Denny Hulme",
+   "nationality": "New Zealander",
+   "constructor": "Brabham-Repco",
+   "constructorId": "brabham-repco",
+   "points": 51.0,
+   "wins": 2
+  },
+  {
+   "season": 1968,
+   "driverId": "hill",
+   "driver": "Graham Hill",
+   "nationality": "British",
+   "constructor": "Lotus-Ford",
+   "constructorId": "lotus-ford",
+   "points": 48.0,
+   "wins": 3
+  },
+  {
+   "season": 1969,
+   "driverId": "stewart",
+   "driver": "Jackie Stewart",
+   "nationality": "British",
+   "constructor": "Matra-Ford",
+   "constructorId": "matra-ford",
+   "points": 63.0,
+   "wins": 6
+  },
+  {
+   "season": 1970,
+   "driverId": "rindt",
+   "driver": "Jochen Rindt",
+   "nationality": "Austrian",
+   "constructor": "Team Lotus",
+   "constructorId": "team_lotus",
+   "points": 45.0,
+   "wins": 5
+  },
+  {
+   "season": 1971,
+   "driverId": "stewart",
+   "driver": "Jackie Stewart",
+   "nationality": "British",
+   "constructor": "Tyrrell",
+   "constructorId": "tyrrell",
+   "points": 62.0,
+   "wins": 6
+  },
+  {
+   "season": 1972,
+   "driverId": "emerson_fittipaldi",
+   "driver": "Emerson Fittipaldi",
+   "nationality": "Brazilian",
+   "constructor": "Team Lotus",
+   "constructorId": "team_lotus",
+   "points": 61.0,
+   "wins": 5
+  },
+  {
+   "season": 1973,
+   "driverId": "stewart",
+   "driver": "Jackie Stewart",
+   "nationality": "British",
+   "constructor": "Tyrrell",
+   "constructorId": "tyrrell",
+   "points": 71.0,
+   "wins": 5
+  },
+  {
+   "season": 1974,
+   "driverId": "emerson_fittipaldi",
+   "driver": "Emerson Fittipaldi",
+   "nationality": "Brazilian",
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "points": 55.0,
+   "wins": 3
+  },
+  {
+   "season": 1975,
+   "driverId": "lauda",
+   "driver": "Niki Lauda",
+   "nationality": "Austrian",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 64.5,
+   "wins": 5
+  },
+  {
+   "season": 1976,
+   "driverId": "hunt",
+   "driver": "James Hunt",
+   "nationality": "British",
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "points": 69.0,
+   "wins": 6
+  },
+  {
+   "season": 1977,
+   "driverId": "lauda",
+   "driver": "Niki Lauda",
+   "nationality": "Austrian",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 70.0,
+   "wins": 3
+  },
+  {
+   "season": 1978,
+   "driverId": "mario_andretti",
+   "driver": "Mario Andretti",
+   "nationality": "American",
+   "constructor": "Team Lotus",
+   "constructorId": "team_lotus",
+   "points": 64.0,
+   "wins": 6
+  },
+  {
+   "season": 1979,
+   "driverId": "scheckter",
+   "driver": "Jody Scheckter",
+   "nationality": "South African",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 51.0,
+   "wins": 3
+  },
+  {
+   "season": 1980,
+   "driverId": "jones",
+   "driver": "Alan Jones",
+   "nationality": "Australian",
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "points": 67.0,
+   "wins": 5
+  },
+  {
+   "season": 1981,
+   "driverId": "piquet",
+   "driver": "Nelson Piquet",
+   "nationality": "Brazilian",
+   "constructor": "Brabham",
+   "constructorId": "brabham",
+   "points": 50.0,
+   "wins": 3
+  },
+  {
+   "season": 1982,
+   "driverId": "keke_rosberg",
+   "driver": "Keke Rosberg",
+   "nationality": "Finnish",
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "points": 44.0,
+   "wins": 1
+  },
+  {
+   "season": 1983,
+   "driverId": "piquet",
+   "driver": "Nelson Piquet",
+   "nationality": "Brazilian",
+   "constructor": "Brabham",
+   "constructorId": "brabham",
+   "points": 59.0,
+   "wins": 3
+  },
+  {
+   "season": 1984,
+   "driverId": "lauda",
+   "driver": "Niki Lauda",
+   "nationality": "Austrian",
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "points": 72.0,
+   "wins": 5
+  },
+  {
+   "season": 1985,
+   "driverId": "prost",
+   "driver": "Alain Prost",
+   "nationality": "French",
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "points": 73.0,
+   "wins": 5
+  },
+  {
+   "season": 1986,
+   "driverId": "prost",
+   "driver": "Alain Prost",
+   "nationality": "French",
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "points": 72.0,
+   "wins": 4
+  },
+  {
+   "season": 1987,
+   "driverId": "piquet",
+   "driver": "Nelson Piquet",
+   "nationality": "Brazilian",
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "points": 73.0,
+   "wins": 3
+  },
+  {
+   "season": 1988,
+   "driverId": "senna",
+   "driver": "Ayrton Senna",
+   "nationality": "Brazilian",
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "points": 90.0,
+   "wins": 8
+  },
+  {
+   "season": 1989,
+   "driverId": "prost",
+   "driver": "Alain Prost",
+   "nationality": "French",
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "points": 76.0,
+   "wins": 4
+  },
+  {
+   "season": 1990,
+   "driverId": "senna",
+   "driver": "Ayrton Senna",
+   "nationality": "Brazilian",
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "points": 78.0,
+   "wins": 6
+  },
+  {
+   "season": 1991,
+   "driverId": "senna",
+   "driver": "Ayrton Senna",
+   "nationality": "Brazilian",
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "points": 96.0,
+   "wins": 7
+  },
+  {
+   "season": 1992,
+   "driverId": "mansell",
+   "driver": "Nigel Mansell",
+   "nationality": "British",
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "points": 108.0,
+   "wins": 9
+  },
+  {
+   "season": 1993,
+   "driverId": "prost",
+   "driver": "Alain Prost",
+   "nationality": "French",
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "points": 99.0,
+   "wins": 7
+  },
+  {
+   "season": 1994,
+   "driverId": "michael_schumacher",
+   "driver": "Michael Schumacher",
+   "nationality": "German",
+   "constructor": "Benetton",
+   "constructorId": "benetton",
+   "points": 92.0,
+   "wins": 8
+  },
+  {
+   "season": 1995,
+   "driverId": "michael_schumacher",
+   "driver": "Michael Schumacher",
+   "nationality": "German",
+   "constructor": "Benetton",
+   "constructorId": "benetton",
+   "points": 102.0,
+   "wins": 9
+  },
+  {
+   "season": 1996,
+   "driverId": "damon_hill",
+   "driver": "Damon Hill",
+   "nationality": "British",
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "points": 97.0,
+   "wins": 8
+  },
+  {
+   "season": 1997,
+   "driverId": "villeneuve",
+   "driver": "Jacques Villeneuve",
+   "nationality": "Canadian",
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "points": 81.0,
+   "wins": 7
+  },
+  {
+   "season": 1998,
+   "driverId": "hakkinen",
+   "driver": "Mika H\u00e4kkinen",
+   "nationality": "Finnish",
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "points": 100.0,
+   "wins": 8
+  },
+  {
+   "season": 1999,
+   "driverId": "hakkinen",
+   "driver": "Mika H\u00e4kkinen",
+   "nationality": "Finnish",
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "points": 76.0,
+   "wins": 5
+  },
+  {
+   "season": 2000,
+   "driverId": "michael_schumacher",
+   "driver": "Michael Schumacher",
+   "nationality": "German",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 108.0,
+   "wins": 9
+  },
+  {
+   "season": 2001,
+   "driverId": "michael_schumacher",
+   "driver": "Michael Schumacher",
+   "nationality": "German",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 123.0,
+   "wins": 9
+  },
+  {
+   "season": 2002,
+   "driverId": "michael_schumacher",
+   "driver": "Michael Schumacher",
+   "nationality": "German",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 144.0,
+   "wins": 11
+  },
+  {
+   "season": 2003,
+   "driverId": "michael_schumacher",
+   "driver": "Michael Schumacher",
+   "nationality": "German",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 93.0,
+   "wins": 6
+  },
+  {
+   "season": 2004,
+   "driverId": "michael_schumacher",
+   "driver": "Michael Schumacher",
+   "nationality": "German",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 148.0,
+   "wins": 13
+  },
+  {
+   "season": 2005,
+   "driverId": "alonso",
+   "driver": "Fernando Alonso",
+   "nationality": "Spanish",
+   "constructor": "Renault",
+   "constructorId": "renault",
+   "points": 133.0,
+   "wins": 7
+  },
+  {
+   "season": 2006,
+   "driverId": "alonso",
+   "driver": "Fernando Alonso",
+   "nationality": "Spanish",
+   "constructor": "Renault",
+   "constructorId": "renault",
+   "points": 134.0,
+   "wins": 7
+  },
+  {
+   "season": 2007,
+   "driverId": "raikkonen",
+   "driver": "Kimi R\u00e4ikk\u00f6nen",
+   "nationality": "Finnish",
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "points": 110.0,
+   "wins": 6
+  },
+  {
+   "season": 2008,
+   "driverId": "hamilton",
+   "driver": "Lewis Hamilton",
+   "nationality": "British",
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "points": 98.0,
+   "wins": 5
+  },
+  {
+   "season": 2009,
+   "driverId": "button",
+   "driver": "Jenson Button",
+   "nationality": "British",
+   "constructor": "Brawn",
+   "constructorId": "brawn",
+   "points": 95.0,
+   "wins": 6
+  },
+  {
+   "season": 2010,
+   "driverId": "vettel",
+   "driver": "Sebastian Vettel",
+   "nationality": "German",
+   "constructor": "Red Bull",
+   "constructorId": "red_bull",
+   "points": 256.0,
+   "wins": 5
+  },
+  {
+   "season": 2011,
+   "driverId": "vettel",
+   "driver": "Sebastian Vettel",
+   "nationality": "German",
+   "constructor": "Red Bull",
+   "constructorId": "red_bull",
+   "points": 392.0,
+   "wins": 11
+  },
+  {
+   "season": 2012,
+   "driverId": "vettel",
+   "driver": "Sebastian Vettel",
+   "nationality": "German",
+   "constructor": "Red Bull",
+   "constructorId": "red_bull",
+   "points": 281.0,
+   "wins": 5
+  },
+  {
+   "season": 2013,
+   "driverId": "vettel",
+   "driver": "Sebastian Vettel",
+   "nationality": "German",
+   "constructor": "Red Bull",
+   "constructorId": "red_bull",
+   "points": 397.0,
+   "wins": 13
+  },
+  {
+   "season": 2014,
+   "driverId": "hamilton",
+   "driver": "Lewis Hamilton",
+   "nationality": "British",
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "points": 384.0,
+   "wins": 11
+  },
+  {
+   "season": 2015,
+   "driverId": "hamilton",
+   "driver": "Lewis Hamilton",
+   "nationality": "British",
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "points": 381.0,
+   "wins": 10
+  },
+  {
+   "season": 2016,
+   "driverId": "rosberg",
+   "driver": "Nico Rosberg",
+   "nationality": "German",
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "points": 385.0,
+   "wins": 9
+  },
+  {
+   "season": 2017,
+   "driverId": "hamilton",
+   "driver": "Lewis Hamilton",
+   "nationality": "British",
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "points": 363.0,
+   "wins": 9
+  },
+  {
+   "season": 2018,
+   "driverId": "hamilton",
+   "driver": "Lewis Hamilton",
+   "nationality": "British",
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "points": 408.0,
+   "wins": 11
+  },
+  {
+   "season": 2019,
+   "driverId": "hamilton",
+   "driver": "Lewis Hamilton",
+   "nationality": "British",
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "points": 413.0,
+   "wins": 11
+  },
+  {
+   "season": 2020,
+   "driverId": "hamilton",
+   "driver": "Lewis Hamilton",
+   "nationality": "British",
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "points": 347.0,
+   "wins": 11
+  },
+  {
+   "season": 2021,
+   "driverId": "max_verstappen",
+   "driver": "Max Verstappen",
+   "nationality": "Dutch",
+   "constructor": "Red Bull",
+   "constructorId": "red_bull",
+   "points": 395.5,
+   "wins": 10
+  },
+  {
+   "season": 2022,
+   "driverId": "max_verstappen",
+   "driver": "Max Verstappen",
+   "nationality": "Dutch",
+   "constructor": "Red Bull",
+   "constructorId": "red_bull",
+   "points": 454.0,
+   "wins": 15
+  },
+  {
+   "season": 2023,
+   "driverId": "max_verstappen",
+   "driver": "Max Verstappen",
+   "nationality": "Dutch",
+   "constructor": "Red Bull",
+   "constructorId": "red_bull",
+   "points": 575.0,
+   "wins": 19
+  },
+  {
+   "season": 2024,
+   "driverId": "max_verstappen",
+   "driver": "Max Verstappen",
+   "nationality": "Dutch",
+   "constructor": "Red Bull",
+   "constructorId": "red_bull",
+   "points": 437.0,
+   "wins": 9
+  },
+  {
+   "season": 2025,
+   "driverId": "norris",
+   "driver": "Lando Norris",
+   "nationality": "British",
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "points": 423.0,
+   "wins": 7
+  }
+ ],
+ "constructors": [
+  {
+   "season": 1958,
+   "constructor": "Vanwall",
+   "constructorId": "vanwall",
+   "nationality": "British",
+   "points": 48.0,
+   "wins": 6
+  },
+  {
+   "season": 1959,
+   "constructor": "Cooper-Climax",
+   "constructorId": "cooper-climax",
+   "nationality": "British",
+   "points": 40.0,
+   "wins": 5
+  },
+  {
+   "season": 1960,
+   "constructor": "Cooper-Climax",
+   "constructorId": "cooper-climax",
+   "nationality": "British",
+   "points": 48.0,
+   "wins": 6
+  },
+  {
+   "season": 1961,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 45.0,
+   "wins": 5
+  },
+  {
+   "season": 1962,
+   "constructor": "BRM",
+   "constructorId": "brm",
+   "nationality": "British",
+   "points": 42.0,
+   "wins": 4
+  },
+  {
+   "season": 1963,
+   "constructor": "Lotus-Climax",
+   "constructorId": "lotus-climax",
+   "nationality": "British",
+   "points": 54.0,
+   "wins": 7
+  },
+  {
+   "season": 1964,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 45.0,
+   "wins": 3
+  },
+  {
+   "season": 1965,
+   "constructor": "Lotus-Climax",
+   "constructorId": "lotus-climax",
+   "nationality": "British",
+   "points": 54.0,
+   "wins": 6
+  },
+  {
+   "season": 1966,
+   "constructor": "Brabham-Repco",
+   "constructorId": "brabham-repco",
+   "nationality": "British",
+   "points": 42.0,
+   "wins": 4
+  },
+  {
+   "season": 1967,
+   "constructor": "Brabham-Repco",
+   "constructorId": "brabham-repco",
+   "nationality": "British",
+   "points": 67.0,
+   "wins": 4
+  },
+  {
+   "season": 1968,
+   "constructor": "Lotus-Ford",
+   "constructorId": "lotus-ford",
+   "nationality": "British",
+   "points": 62.0,
+   "wins": 5
+  },
+  {
+   "season": 1969,
+   "constructor": "Matra-Ford",
+   "constructorId": "matra-ford",
+   "nationality": "French",
+   "points": 66.0,
+   "wins": 6
+  },
+  {
+   "season": 1970,
+   "constructor": "Team Lotus",
+   "constructorId": "team_lotus",
+   "nationality": "British",
+   "points": 59.0,
+   "wins": 6
+  },
+  {
+   "season": 1971,
+   "constructor": "Tyrrell",
+   "constructorId": "tyrrell",
+   "nationality": "British",
+   "points": 73.0,
+   "wins": 7
+  },
+  {
+   "season": 1972,
+   "constructor": "Team Lotus",
+   "constructorId": "team_lotus",
+   "nationality": "British",
+   "points": 61.0,
+   "wins": 5
+  },
+  {
+   "season": 1973,
+   "constructor": "Team Lotus",
+   "constructorId": "team_lotus",
+   "nationality": "British",
+   "points": 91.0,
+   "wins": 7
+  },
+  {
+   "season": 1974,
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "nationality": "British",
+   "points": 72.0,
+   "wins": 4
+  },
+  {
+   "season": 1975,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 72.5,
+   "wins": 6
+  },
+  {
+   "season": 1976,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 83.0,
+   "wins": 6
+  },
+  {
+   "season": 1977,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 84.0,
+   "wins": 4
+  },
+  {
+   "season": 1978,
+   "constructor": "Team Lotus",
+   "constructorId": "team_lotus",
+   "nationality": "British",
+   "points": 86.0,
+   "wins": 8
+  },
+  {
+   "season": 1979,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 113.0,
+   "wins": 6
+  },
+  {
+   "season": 1980,
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "nationality": "British",
+   "points": 120.0,
+   "wins": 6
+  },
+  {
+   "season": 1981,
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "nationality": "British",
+   "points": 95.0,
+   "wins": 4
+  },
+  {
+   "season": 1982,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 74.0,
+   "wins": 3
+  },
+  {
+   "season": 1983,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 89.0,
+   "wins": 4
+  },
+  {
+   "season": 1984,
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "nationality": "British",
+   "points": 143.5,
+   "wins": 12
+  },
+  {
+   "season": 1985,
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "nationality": "British",
+   "points": 90.0,
+   "wins": 6
+  },
+  {
+   "season": 1986,
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "nationality": "British",
+   "points": 141.0,
+   "wins": 9
+  },
+  {
+   "season": 1987,
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "nationality": "British",
+   "points": 137.0,
+   "wins": 9
+  },
+  {
+   "season": 1988,
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "nationality": "British",
+   "points": 199.0,
+   "wins": 15
+  },
+  {
+   "season": 1989,
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "nationality": "British",
+   "points": 141.0,
+   "wins": 10
+  },
+  {
+   "season": 1990,
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "nationality": "British",
+   "points": 121.0,
+   "wins": 6
+  },
+  {
+   "season": 1991,
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "nationality": "British",
+   "points": 139.0,
+   "wins": 8
+  },
+  {
+   "season": 1992,
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "nationality": "British",
+   "points": 164.0,
+   "wins": 10
+  },
+  {
+   "season": 1993,
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "nationality": "British",
+   "points": 168.0,
+   "wins": 10
+  },
+  {
+   "season": 1994,
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "nationality": "British",
+   "points": 118.0,
+   "wins": 7
+  },
+  {
+   "season": 1995,
+   "constructor": "Benetton",
+   "constructorId": "benetton",
+   "nationality": "Italian",
+   "points": 147.0,
+   "wins": 11
+  },
+  {
+   "season": 1996,
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "nationality": "British",
+   "points": 175.0,
+   "wins": 12
+  },
+  {
+   "season": 1997,
+   "constructor": "Williams",
+   "constructorId": "williams",
+   "nationality": "British",
+   "points": 123.0,
+   "wins": 8
+  },
+  {
+   "season": 1998,
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "nationality": "British",
+   "points": 156.0,
+   "wins": 9
+  },
+  {
+   "season": 1999,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 128.0,
+   "wins": 6
+  },
+  {
+   "season": 2000,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 170.0,
+   "wins": 10
+  },
+  {
+   "season": 2001,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 179.0,
+   "wins": 9
+  },
+  {
+   "season": 2002,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 221.0,
+   "wins": 15
+  },
+  {
+   "season": 2003,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 158.0,
+   "wins": 8
+  },
+  {
+   "season": 2004,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 262.0,
+   "wins": 15
+  },
+  {
+   "season": 2005,
+   "constructor": "Renault",
+   "constructorId": "renault",
+   "nationality": "French",
+   "points": 191.0,
+   "wins": 8
+  },
+  {
+   "season": 2006,
+   "constructor": "Renault",
+   "constructorId": "renault",
+   "nationality": "French",
+   "points": 206.0,
+   "wins": 8
+  },
+  {
+   "season": 2007,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 204.0,
+   "wins": 9
+  },
+  {
+   "season": 2008,
+   "constructor": "Ferrari",
+   "constructorId": "ferrari",
+   "nationality": "Italian",
+   "points": 172.0,
+   "wins": 8
+  },
+  {
+   "season": 2009,
+   "constructor": "Brawn",
+   "constructorId": "brawn",
+   "nationality": "British",
+   "points": 172.0,
+   "wins": 8
+  },
+  {
+   "season": 2010,
+   "constructor": "Red Bull",
+   "constructorId": "red_bull",
+   "nationality": "Austrian",
+   "points": 498.0,
+   "wins": 9
+  },
+  {
+   "season": 2011,
+   "constructor": "Red Bull",
+   "constructorId": "red_bull",
+   "nationality": "Austrian",
+   "points": 650.0,
+   "wins": 12
+  },
+  {
+   "season": 2012,
+   "constructor": "Red Bull",
+   "constructorId": "red_bull",
+   "nationality": "Austrian",
+   "points": 460.0,
+   "wins": 7
+  },
+  {
+   "season": 2013,
+   "constructor": "Red Bull",
+   "constructorId": "red_bull",
+   "nationality": "Austrian",
+   "points": 596.0,
+   "wins": 13
+  },
+  {
+   "season": 2014,
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "nationality": "German",
+   "points": 701.0,
+   "wins": 16
+  },
+  {
+   "season": 2015,
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "nationality": "German",
+   "points": 703.0,
+   "wins": 16
+  },
+  {
+   "season": 2016,
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "nationality": "German",
+   "points": 765.0,
+   "wins": 19
+  },
+  {
+   "season": 2017,
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "nationality": "German",
+   "points": 668.0,
+   "wins": 12
+  },
+  {
+   "season": 2018,
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "nationality": "German",
+   "points": 655.0,
+   "wins": 11
+  },
+  {
+   "season": 2019,
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "nationality": "German",
+   "points": 739.0,
+   "wins": 15
+  },
+  {
+   "season": 2020,
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "nationality": "German",
+   "points": 573.0,
+   "wins": 13
+  },
+  {
+   "season": 2021,
+   "constructor": "Mercedes",
+   "constructorId": "mercedes",
+   "nationality": "German",
+   "points": 613.5,
+   "wins": 9
+  },
+  {
+   "season": 2022,
+   "constructor": "Red Bull",
+   "constructorId": "red_bull",
+   "nationality": "Austrian",
+   "points": 759.0,
+   "wins": 17
+  },
+  {
+   "season": 2023,
+   "constructor": "Red Bull",
+   "constructorId": "red_bull",
+   "nationality": "Austrian",
+   "points": 860.0,
+   "wins": 21
+  },
+  {
+   "season": 2024,
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "nationality": "British",
+   "points": 666.0,
+   "wins": 6
+  },
+  {
+   "season": 2025,
+   "constructor": "McLaren",
+   "constructorId": "mclaren",
+   "nationality": "British",
+   "points": 833.0,
+   "wins": 14
+  }
+ ]
+}
