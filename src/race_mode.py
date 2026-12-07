@@ -139,36 +139,81 @@ def build_payload(session, player: str, start_lap: int, n_laps: int) -> dict:
     quick = laps.pick_quicklaps()["LapTime"].dt.total_seconds()
     ref_lap = float(quick.median()) if not quick.empty else 90.0
 
-    ghosts = []
+    ghosts, raw_d, events = [], {}, []
     for num, pos in session.pos_data.items():
         try:
             info = session.get_driver(num)
         except Exception:
             continue
         code = info["Abbreviation"]
-        dl = laps.pick_drivers(code)
+        dl = laps.pick_drivers(code).sort_values("LapNumber")
         sg, dg = _ghost_track(pos, dl, grid, t0s, t1s, pts, s_pts, length)
+        raw_d[code] = dg
         real = {
             int(r.LapNumber): round(r.LapTime.total_seconds(), 3)
             for r in dl.itertuples()
             if start_lap <= r.LapNumber <= end_lap and pd.notna(r.LapTime)
         }
+        cur = dl[dl["LapNumber"] == start_lap]
+        if cur.empty:
+            cur = dl[dl["LapNumber"] <= start_lap].tail(1)
+        compound = str(cur["Compound"].iloc[0]) if not cur.empty and pd.notna(cur["Compound"].iloc[0]) else "MEDIUM"
+        age = float(cur["TyreLife"].iloc[0]) if not cur.empty and pd.notna(cur["TyreLife"].iloc[0]) else 1.0
         ghosts.append({
             "code": code,
             "name": info.get("FullName") or code,
             "team": info.get("TeamName") or "",
             "color": f1_data.driver_color(session, code),
+            "compound": compound,
+            "tyreAge": age,
             "s": _enc(sg),
             "d": _enc(dg),
             "realLaps": real,
+            # every real pit stop of this driver (lap + tyres fitted) – used for radio strategy hints
+            "realPits": _pit_list(dl),
         })
+        events += _pit_events(code, dl, t0s, t1s)
 
     me = next((g for g in ghosts if g["code"] == player), None)
     if me is None or me["s"][0] is None or me["s"][1] is None:
         raise ValueError(f"{player} wasn't running at the start of lap {start_lap}.")
 
+    # the replaced driver's best clean race lap – the player's car is tuned so its ideal lap matches it
+    mine = laps.pick_drivers(player)
+    try:
+        mq = mine.pick_quicklaps()
+        mq = mq if not mq.empty else mine
+    except Exception:
+        mq = mine
+    mq = mq[mq["LapTime"].notna()]
+    target = None
+    if not mq.empty:
+        best = mq.loc[mq["LapTime"].idxmin()]
+        target = {
+            "lap": round(best["LapTime"].total_seconds(), 3),
+            "lapNo": int(best["LapNumber"]),
+            "compound": str(best["Compound"]) if pd.notna(best["Compound"]) else "MEDIUM",
+            "tyreAge": float(best["TyreLife"]) if pd.notna(best["TyreLife"]) else 5.0,
+        }
+
+    events += _retirements(session, laps, t0s, t1s)
+    events += _race_control(session, t0s, t1s)
+    events.sort(key=lambda e: e["t"])
+
+    # which side of the main straight the pit lane is on: lateral offset of cars while pitting
+    sides = []
+    for e in events:
+        if e["type"] == "pit" and e["code"] in raw_d:
+            i = int(round(e["t"] / DT))
+            dg = raw_d[e["code"]]
+            if 0 <= i < len(dg) and not np.isnan(dg[i]) and abs(dg[i]) > 4:
+                sides.append(np.sign(dg[i]))
+    pit_side = float(np.sign(np.median(sides))) if sides else -1.0
+
     ci = f1_data.circuit_info(session)
     return {
+        "pitSide": pit_side or -1.0,
+        "events": events,
         "event": f"{session.event['EventName']} {session.event.year} · {session.name}",
         "track": {
             "pts": np.round(pts, 2).tolist(),
@@ -182,11 +227,88 @@ def build_payload(session, player: str, start_lap: int, n_laps: int) -> dict:
         "nLaps": end_lap - start_lap + 1,
         "totalLaps": max_lap,
         "refLap": ref_lap,
+        "year": int(session.event.year),
+        "target": target,
         "ghosts": ghosts,
     }
 
 
-def render_html(payload: dict, show_ghost: bool = True) -> str:
-    payload = dict(payload, showRealGhost=bool(show_ghost))
+# --------------------------------------------------------------------------- race events (for commentary)
+def _pit_list(dl: pd.DataFrame) -> list[dict]:
+    out = []
+    for r in dl.itertuples():
+        if pd.notna(r.PitInTime):
+            nxt = dl[dl["LapNumber"] == r.LapNumber + 1]
+            comp = nxt["Compound"].iloc[0] if not nxt.empty and pd.notna(nxt["Compound"].iloc[0]) else None
+            out.append({"lap": int(r.LapNumber), "compound": comp})
+    return out
+
+
+def _pit_events(code: str, dl: pd.DataFrame, t0s: float, t1s: float) -> list[dict]:
+    out = []
+    for r in dl.itertuples():
+        if pd.isna(r.PitInTime):
+            continue
+        t = r.PitInTime.total_seconds() - t0s
+        if not (-2 <= t <= t1s - t0s):
+            continue
+        nxt = dl[dl["LapNumber"] == r.LapNumber + 1]
+        comp = nxt["Compound"].iloc[0] if not nxt.empty and pd.notna(nxt["Compound"].iloc[0]) else None
+        out.append({"t": round(t, 1), "type": "pit", "code": code, "lap": int(r.LapNumber),
+                    "compound": comp, "from": r.Compound if pd.notna(r.Compound) else None})
+    return out
+
+
+def _retirements(session, laps, t0s: float, t1s: float) -> list[dict]:
+    out = []
+    res = session.results
+    if res is None or res.empty:
+        return out
+    for r in res.itertuples():
+        status = str(getattr(r, "Status", "") or "")
+        if status in ("Finished", "Lapped") or status.startswith("+") or not status:
+            continue
+        dl = laps.pick_drivers(r.Abbreviation)
+        if dl.empty or dl["Time"].isna().all():
+            continue
+        t = dl["Time"].max().total_seconds() - t0s
+        if 0 <= t <= t1s - t0s:
+            out.append({"t": round(t, 1), "type": "retire", "code": r.Abbreviation, "msg": status})
+    return out
+
+
+def _race_control(session, t0s: float, t1s: float) -> list[dict]:
+    out = []
+    rc = getattr(session, "race_control_messages", None)
+    if rc is None or rc.empty or not hasattr(session, "t0_date"):
+        return out
+    for r in rc.itertuples():
+        msg = str(r.Message or "")
+        cat = str(getattr(r, "Category", "") or "")
+        flag = str(getattr(r, "Flag", "") or "")
+        scope = str(getattr(r, "Scope", "") or "")
+        keep = (cat == "SafetyCar" or flag in ("RED", "CHEQUERED") or (flag == "GREEN" and scope == "Track")
+                or any(k in msg for k in ("PENALTY", "UNDER INVESTIGATION", "DRS ENABLED", "DRS DISABLED",
+                                          "TRACK CLEAR", "VIRTUAL SAFETY CAR")))
+        if not keep:
+            continue
+        try:
+            t = (pd.Timestamp(r.Time) - pd.Timestamp(session.t0_date)).total_seconds() - t0s
+        except Exception:
+            continue
+        if 0 <= t <= t1s - t0s:
+            kind = "sc" if "SAFETY CAR" in msg and "DEPLOYED" in msg else (
+                "vsc" if "VIRTUAL SAFETY CAR DEPLOYED" in msg else (
+                    "red" if flag == "RED" else ("green" if "ENDING" in msg or flag == "GREEN" or "CLEAR" in msg
+                                                 else "info")))
+            if "VIRTUAL" in msg and "DEPLOYED" in msg:
+                kind = "vsc"
+            out.append({"t": round(t, 1), "type": "rc", "kind": kind, "msg": msg})
+    return out
+
+
+def render_html(payload: dict, show_ghost: bool = True, assists: dict | None = None) -> str:
+    payload = dict(payload, showRealGhost=bool(show_ghost),
+                   assists=assists or {"abs": False, "tc": True, "stab": True})
     data = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
     return HTML_TEMPLATE.read_text(encoding="utf-8").replace("__DATA__", data)
