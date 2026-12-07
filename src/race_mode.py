@@ -22,6 +22,8 @@ STEP = 4.0  # metres between centre-line points
 DT = 0.5  # seconds between ghost samples
 HTML_TEMPLATE = Path(__file__).resolve().parent / "race_mode.html"
 CAR_MODEL = Path(__file__).resolve().parent / "static" / "f1car.glb"   # built by scripts/build_car_model.py
+ENGINE_LOOP = Path(__file__).resolve().parent / "static" / "engine_loop.wav"   # scripts/make_engine_loop.py
+TEAM_MODELS =Path(__file__).resolve().parent.parent / "static" / "cars"  # optimised by scripts/optimize_car_model.py
 
 
 # --------------------------------------------------------------------------- geometry
@@ -313,5 +315,10 @@ def render_html(payload: dict, show_ghost: bool = True, assists: dict | None = N
     payload = dict(payload, showRealGhost=bool(show_ghost),
                    assists=assists or {"abs": False, "tc": True, "stab": True})
     data = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
+    # team car models in ./static/cars (served by Streamlit at app/static/cars/) – used for their season
+    payload["carModels"] = sorted(p.stem for p in TEAM_MODELS.glob("*.glb")) if TEAM_MODELS.exists() else []
+    payload.setdefault("carBase", "app/static/cars/")
     car = base64.b64encode(CAR_MODEL.read_bytes()).decode() if CAR_MODEL.exists() else ""
-    return HTML_TEMPLATE.read_text(encoding="utf-8").replace("__CAR_GLB__", car).replace("__DATA__", data)
+    eng = base64.b64encode(ENGINE_LOOP.read_bytes()).decode() if ENGINE_LOOP.exists() else ""
+    return (HTML_TEMPLATE.read_text(encoding="utf-8").replace("__CAR_GLB__", car).replace("__ENGINE_WAV__", eng)
+            .replace("__DATA__", data))

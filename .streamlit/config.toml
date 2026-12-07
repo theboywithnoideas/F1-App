@@ -7,6 +7,8 @@ textColor = "#e8e8e8"
 
 [server]
 runOnSave = true
+# serves ./static (Race Mode team car models) at app/static/
+enableStaticServing = true
 
 [client]
 toolbarMode = "minimal"

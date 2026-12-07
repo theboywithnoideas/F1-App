@@ -111,6 +111,31 @@ try {
 } catch (e) { console.warn('car model failed to load, using the simple car', e); }
 
 const D = __DATA__;
+
+// ---- team car models (2026 cars by Dave Love, CC BY 4.0 – see CREDITS.md), used for the 2026 season
+const TEAM_KEYS = [[/red ?bull racing|^red ?bull$/i, 'redbull'], [/ferrari/i, 'ferrari'], [/mclaren/i, 'mclaren'],
+  [/aston/i, 'astonmartin'], [/audi|sauber|kick/i, 'audi'], [/cadillac/i, 'cadillac'], [/mercedes/i, 'mercedes']];
+const teamKey = (team) => { const m = TEAM_KEYS.find(([re]) => re.test(team || '')); return m ? m[1] : null; };
+const TEAM_TEMPLATES = {};
+if ((D.year || 0) >= 2026 && (D.carModels || []).length) {
+  const want = [...new Set(D.ghosts.map((g) => teamKey(g.team)).filter((k) => k && D.carModels.includes(k)))];
+  const loader = new GLTFLoader();
+  const load = async (k) => {
+    try {
+      const url = new URL(D.carBase + k + '.glb', document.baseURI).href;
+      const gl = await Promise.race([loader.loadAsync(url), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 20000))]);
+      TEAM_TEMPLATES[k] = gl.scene;
+    } catch (e) { console.warn('team model', k, 'not loaded – using the livery car', e); }
+  };
+  await Promise.all(want.map(load));
+}
+// two-tone liveries for the generic car (body colour, second colour); team colour from the timing data otherwise
+const TEAM_STYLE = [[/mercedes/i, '#C9CED3', '#00A19C'], [/alpine/i, '#1D5BC6', '#FF87BC'], [/williams/i, '#0B2154', '#3FB6F0'],
+  [/racing bulls|rb f1|alphatauri|visa/i, '#F4F4F4', '#1634CB'], [/haas/i, '#EDEDED', '#1A1A1A'],
+  [/red ?bull/i, '#1B2A5C', '#E0182D'], [/ferrari/i, '#D40000', '#F7E300'], [/mclaren/i, '#FF8000', '#111111'],
+  [/aston/i, '#00594F', '#CEDC00'], [/audi/i, '#B8BBBE', '#E10600'], [/sauber|kick|alfa/i, '#1C1C1C', '#52E252'],
+  [/cadillac/i, '#1A1A1A', '#C9CED3']];
+const teamStyle = (team) => TEAM_STYLE.find(([re]) => re.test(team || ''));
 const A = Object.assign({ abs: false, tc: true, stab: true }, D.assists || {});
 const $ = (id) => document.getElementById(id);
 window.addEventListener('error', (e) => { $('err').style.display = 'flex'; $('err').textContent = 'Race Mode error: ' + e.message; });
@@ -325,8 +350,10 @@ ground.rotation.x = -Math.PI / 2; ground.position.y = minZ - 1.5; scene.add(grou
 })();
 
 // ===================================================================== car models
-function makeCar(color, opacity = 1, compound = 'MEDIUM') {
-  if (CAR_TEMPLATE) return makeCarModel(color, opacity, compound);
+function makeCar(color, opacity = 1, compound = 'MEDIUM', team = '') {
+  const tk = teamKey(team);
+  if (tk && TEAM_TEMPLATES[tk]) return makeCarModel(TEAM_TEMPLATES[tk], color, opacity, compound, null);
+  if (CAR_TEMPLATE) return makeCarModel(CAR_TEMPLATE, color, opacity, compound, teamStyle(team));
   const g = new THREE.Group();
   const tr = opacity < 1;
   const body = new THREE.MeshStandardMaterial({ color, metalness: .35, roughness: .4, transparent: tr, opacity, depthWrite: !tr });
@@ -360,17 +387,22 @@ function makeCar(color, opacity = 1, compound = 'MEDIUM') {
   scene.add(g);
   return g;
 }
-function makeCarModel(color, opacity, compound) {
-  const g = CAR_TEMPLATE.clone(true), tr = opacity < 1, mats = {};
-  const accent = new THREE.Color(color).multiplyScalar(0.32);
+function makeCarModel(tpl, color, opacity, compound, style) {
+  // style: [re, body, second] for the generic car; null for a team's own model (its livery stays as is)
+  const g = tpl.clone(true), tr = opacity < 1, mats = {}, generic = tpl === CAR_TEMPLATE;
+  const body = style ? style[1] : color;
+  const accent = style ? new THREE.Color(style[2]) : new THREE.Color(color).multiplyScalar(0.32);
   g.traverse((o) => {
     if (!o.isMesh) return;
+    o.frustumCulled = true;
     const name = o.material.name;
+    // team models share their materials (fast); only the see-through ghost needs its own copies
+    if (!generic && !tr) return;
     let m = mats[name];
     if (!m) {
       m = o.material.clone();
-      if (name === 'Livery') m.color.set(color);
-      else if (name === 'Accent') m.color.copy(accent);
+      if (generic && name === 'Livery') m.color.set(body);
+      else if (generic && name === 'Accent') m.color.copy(accent);
       else if (name === 'Band') m.color.set(COMPS[compound] ? COMPS[compound].col : '#FFD12E');
       if (tr) { m.transparent = true; m.opacity = opacity; m.depthWrite = false; }
       mats[name] = m;
@@ -418,8 +450,8 @@ const byCode = Object.fromEntries(ghosts.map((g) => [g.code, g]));
 const meData = byCode[D.player];
 const ME = lastName(meData.name);
 for (const g of ghosts) {
-  if (g.me) { if (D.showRealGhost) g.mesh = makeCar(g.color, .32, g.compound); continue; }
-  g.mesh = makeCar(g.color, 1, g.compound);
+  if (g.me) { if (D.showRealGhost) g.mesh = makeCar(g.color, .32, g.compound, g.team); continue; }
+  g.mesh = makeCar(g.color, 1, g.compound, g.team);
   g.tag = nameTag(g.code, g.color); g.mesh.add(g.tag);
 }
 function ghostAt(g, t) {
@@ -511,7 +543,7 @@ const player = {
   tyre: { c: meData.compound || 'MEDIUM', wear: Math.min(0.9, (meData.tyreAge || 1) / COMP(meData.compound).life), cold: 0, flat: 0 },
   dmg: { fw: 1, rw: 1, susp: 1, suspSide: 1, fwGone: false, rwGone: false, suspWarned: false },
 };
-player.mesh = makeCar(meData.color, 1, player.tyre.c);
+player.mesh = makeCar(meData.color, 1, player.tyre.c, meData.team);
 const speedOf = () => Math.hypot(player.vx, player.vy);
 const startLaps = Math.max(0, Math.floor(player.sUn / LEN));
 const targetLaps = startLaps + D.nLaps;
@@ -908,6 +940,14 @@ function makeEngineVoice(ctx, eb, dest) {
   src.start(); sub.start();
   return { src, sub, lp, g };
 }
+const SAMPLE_RPM = 9600;   // the recorded loop's fundamental ≈ 480 Hz ≈ 9,600 rpm on a V6
+function makeSampleVoice(ctx, buf, dest) {
+  const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.7;
+  const g = ctx.createGain(); g.gain.value = 0;
+  src.connect(lp); lp.connect(g); g.connect(dest); src.start(0, Math.random() * buf.duration);
+  return { src, lp, g };
+}
 function initAudio() {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -934,6 +974,15 @@ function initAudio() {
     const stF = ctx.createBiquadFilter(); stF.type = 'bandpass'; stF.frequency.value = 2500; stF.Q.value = 1.2;
     const stG = ctx.createGain(); stG.gain.value = 0; st.connect(stF); stF.connect(stG); stG.connect(out); st.start();
     audio = { ctx, master, out, nb, me, other, pan, turbo, turboG, rushG, sg, bp, stG, lastGear: 1, lastThr: 0, popT: 0, rpm: 5000 };
+    // recorded engine loop (cut from a real onboard recording), pitched to the revs
+    const wav = '__ENGINE_WAV__';
+    if (wav.length > 1000) {
+      const bin = Uint8Array.from(atob(wav), (c) => c.charCodeAt(0));
+      ctx.decodeAudioData(bin.buffer).then((b) => {
+        audio.sMe = makeSampleVoice(ctx, b, master);
+        audio.sOther = makeSampleVoice(ctx, b, pan);
+      }).catch((e) => console.warn('engine sample', e));
+    }
   } catch (e) { console.warn(e); audio = null; }
 }
 function tone(freq, dur, vol, type = 'sine', delay = 0) {
@@ -970,7 +1019,13 @@ function updateAudio(rpm, gear) {
   A_.me.sub.playbackRate.setTargetAtTime(rate / 2, t, 0.025);
   A_.me.lp.frequency.setTargetAtTime(700 + thr * 3800 + rpm * 0.12, t, 0.04);
   const vol = on ? 0.10 + 0.22 * thr : 0;
-  if (!A_.shiftT || t > A_.shiftT) A_.me.g.gain.setTargetAtTime(vol, t, 0.04);
+  const shifting = A_.shiftT && t < A_.shiftT;
+  if (A_.sMe) {   // recording leads, synth only adds texture
+    A_.sMe.src.playbackRate.setTargetAtTime(rpm / SAMPLE_RPM, t, 0.025);
+    A_.sMe.lp.frequency.setTargetAtTime(1400 + thr * 7000 + rpm * 0.2, t, 0.04);
+    A_.sMe.g.gain.setTargetAtTime(shifting ? 0.05 : (on ? 0.16 + 0.34 * thr : 0), t, shifting ? 0.01 : 0.04);
+    if (!shifting) A_.me.g.gain.setTargetAtTime(vol * 0.3, t, 0.04);
+  } else if (!shifting) A_.me.g.gain.setTargetAtTime(vol, t, 0.04);
   A_.turbo.frequency.setTargetAtTime(2600 + rpm * 0.45, t, 0.2);
   A_.turboG.gain.setTargetAtTime(on ? 0.004 + 0.01 * thr * (rpm / 12000) : 0, t, 0.25);
   A_.rushG.gain.setTargetAtTime(on ? (0.01 + 0.035 * thr) * Math.min(1, speedOf() / 60) : 0, t, 0.1);
@@ -998,10 +1053,16 @@ function updateAudio(rpm, gear) {
     A_.other.src.playbackRate.setTargetAtTime(grpm / ENGINE_BASE_RPM * dop, t, 0.05);
     A_.other.sub.playbackRate.setTargetAtTime(grpm / ENGINE_BASE_RPM * dop / 2, t, 0.05);
     A_.other.lp.frequency.setTargetAtTime(2200, t, 0.1);
-    A_.other.g.gain.setTargetAtTime(Math.min(0.2, 2.2 / (dist + 6)), t, 0.06);
+    const og = Math.min(0.2, 2.2 / (dist + 6));
+    if (A_.sOther) {
+      A_.sOther.src.playbackRate.setTargetAtTime(grpm / SAMPLE_RPM * dop, t, 0.05);
+      A_.sOther.lp.frequency.setTargetAtTime(1500 + 6000 * Math.min(1, 12 / dist), t, 0.08);   // duller when far
+      A_.sOther.g.gain.setTargetAtTime(og * 1.4, t, 0.06);
+      A_.other.g.gain.setTargetAtTime(og * 0.25, t, 0.06);
+    } else A_.other.g.gain.setTargetAtTime(og, t, 0.06);
     const side = -dx * Math.sin(player.h) + dy * Math.cos(player.h);             // + = left of us
     A_.pan.pan.setTargetAtTime(clamp(-side / 10, -1, 1), t, 0.06);
-  } else A_.other.g.gain.setTargetAtTime(0, t, 0.1);
+  } else { A_.other.g.gain.setTargetAtTime(0, t, 0.1); if (A_.sOther) A_.sOther.g.gain.setTargetAtTime(0, t, 0.1); }
 }
 
 // ===================================================================== voices: commentator + race engineer
@@ -1310,6 +1371,7 @@ overlay(`
   Everyone else drives exactly what they did in the real race${D.showRealGhost ? ` – the see-through car is the real ${D.player}` : ''}. Assists: ${assistTxt}.</p>
   <p style="font-size:13px;color:#c8ccd4">🏎️ Your car: <b>${YEAR} ${meData.team || ''}</b> – ${ERA.name} spec (${CAR.m} kg)${TUNE.target ? `, tuned so a perfect lap equals ${ME}'s best race lap of <b>${fmt(TUNE.target)}</b> (lap ${D.target.lapNo}, ${COMP(D.target.compound).name}s). You can match the real ${D.player}, not out-run them.` : '.'}</p>
   <p id="voiceNote" style="font-size:12px;color:#9aa0aa">${voiceNote()}</p>
+  ${Object.keys(TEAM_TEMPLATES).length ? `<p style="font-size:11px;color:#7d838e">2026 car models by Dave Love (Sketchfab), CC BY 4.0 – simplified for the game. Full credits in CREDITS.md.</p>` : ''}
   <div class="keys">
     <span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd><kbd>→</kbd></span><span>Throttle · brake (hold when stopped to reverse) · steer (or WASD)</span>
     <span><kbd>B</kbd> · <kbd>Y</kbd>/<kbd>N</kbd></span><span>Box this lap · answer your engineer</span>
