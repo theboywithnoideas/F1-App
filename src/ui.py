@@ -26,29 +26,31 @@ def year_select(label="Season", min_year=f1_data.FIRST_FASTF1_YEAR, key="year", 
 
 
 def session_picker(session_filter: tuple[str, ...] | None = None, key_prefix: str = "sess"):
-    """Sidebar: season → Grand Prix → session. Returns (year, round, event_name, session_name)."""
-    st.sidebar.markdown("### 🏎️ Race Control")
-    year = year_select()
+    """Season → Grand Prix → session picker at the top of the page.
+    Returns (year, round, event_name, session_name)."""
+    box = st.container(border=True)
+    c1, c2, c3 = box.columns([1, 3, 2])
+    year = year_select(container=c1)
     try:
         events = f1_data.past_events(year)
     except Exception as exc:
-        st.sidebar.error(f"Could not load the {year} schedule: {exc}")
+        box.error(f"Could not load the {year} schedule: {exc}")
         st.stop()
     if events.empty:
-        st.sidebar.info(f"No {year} sessions have run yet.")
+        box.info(f"No {year} sessions have run yet – pick an earlier season.")
         st.stop()
     events = events.sort_values("RoundNumber")
     labels = {int(r.RoundNumber): f"R{int(r.RoundNumber)} · {r.EventName}" for r in events.itertuples()}
     rounds = list(labels)
     rnd = _persisted_select("Grand Prix", rounds, f"{key_prefix}_round_{year}", default_index=len(rounds) - 1,
-                            fmt=labels.get)
+                            fmt=labels.get, container=c2)
     ev = events[events["RoundNumber"] == rnd].iloc[0]
     sessions = f1_data.event_sessions(ev)
     if session_filter:
         sessions = [s for s in sessions if s in session_filter] or sessions
     default = sessions.index("Race") if "Race" in sessions else len(sessions) - 1
-    sess = _persisted_select("Session", sessions, f"{key_prefix}_session", default_index=default)
-    st.sidebar.caption(f"📍 {ev['Location']}, {ev['Country']} · {pd.to_datetime(ev['EventDate']).date()}")
+    sess = _persisted_select("Session", sessions, f"{key_prefix}_session", default_index=default, container=c3)
+    box.caption(f"📍 {ev['Location']}, {ev['Country']} · {pd.to_datetime(ev['EventDate']).date()}")
     return year, int(rnd), ev["EventName"], sess
 
 
