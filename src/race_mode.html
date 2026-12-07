@@ -93,10 +93,22 @@
 </div>
 
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
 <script type="module">
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// the car model (built in Blender by scripts/build_car_model.py), embedded as base64 glTF
+let CAR_TEMPLATE = null;
+try {
+  const b64 = '__CAR_GLB__';
+  if (b64.length > 1000) {
+    const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    CAR_TEMPLATE = (await new GLTFLoader().parseAsync(bin.buffer, '')).scene;
+  }
+} catch (e) { console.warn('car model failed to load, using the simple car', e); }
 
 const D = __DATA__;
 const A = Object.assign({ abs: false, tc: true, stab: true }, D.assists || {});
@@ -313,7 +325,8 @@ ground.rotation.x = -Math.PI / 2; ground.position.y = minZ - 1.5; scene.add(grou
 })();
 
 // ===================================================================== car models
-function makeCar(color, opacity = 1) {
+function makeCar(color, opacity = 1, compound = 'MEDIUM') {
+  if (CAR_TEMPLATE) return makeCarModel(color, opacity, compound);
   const g = new THREE.Group();
   const tr = opacity < 1;
   const body = new THREE.MeshStandardMaterial({ color, metalness: .35, roughness: .4, transparent: tr, opacity, depthWrite: !tr });
@@ -347,6 +360,34 @@ function makeCar(color, opacity = 1) {
   scene.add(g);
   return g;
 }
+function makeCarModel(color, opacity, compound) {
+  const g = CAR_TEMPLATE.clone(true), tr = opacity < 1, mats = {};
+  const accent = new THREE.Color(color).multiplyScalar(0.32);
+  g.traverse((o) => {
+    if (!o.isMesh) return;
+    const name = o.material.name;
+    let m = mats[name];
+    if (!m) {
+      m = o.material.clone();
+      if (name === 'Livery') m.color.set(color);
+      else if (name === 'Accent') m.color.copy(accent);
+      else if (name === 'Band') m.color.set(COMPS[compound] ? COMPS[compound].col : '#FFD12E');
+      if (tr) { m.transparent = true; m.opacity = opacity; m.depthWrite = false; }
+      mats[name] = m;
+    }
+    o.material = m;
+  });
+  const fw = g.getObjectByName('FrontWing'), rw = g.getObjectByName('RearWing');
+  const wheels = ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'].map((n) => g.getObjectByName(n)).filter(Boolean);
+  for (const w of wheels) { w.userData.ax = 'z'; w.userData.sg = -1; }
+  g.userData = { wheels, fw, rw, fwProto: fw.clone(), rwProto: rw.clone(), mats };
+  g.rotation.order = 'YZX';
+  scene.add(g);
+  return g;
+}
+// roll a wheel by angle a (works for both the Blender model and the simple fallback car)
+const spinWheel = (w, a) => { w.rotation[w.userData.ax || 'y'] += a * (w.userData.sg || 1); };
+const setBand = (mesh, comp) => { const b = mesh && mesh.userData.mats && mesh.userData.mats.Band; if (b && COMPS[comp]) b.color.set(COMPS[comp].col); };
 function nameTag(text, color) {
   const c = document.createElement('canvas'); c.width = 128; c.height = 48;
   const g = c.getContext('2d');
@@ -377,8 +418,8 @@ const byCode = Object.fromEntries(ghosts.map((g) => [g.code, g]));
 const meData = byCode[D.player];
 const ME = lastName(meData.name);
 for (const g of ghosts) {
-  if (g.me) { if (D.showRealGhost) g.mesh = makeCar(g.color, .32); continue; }
-  g.mesh = makeCar(g.color);
+  if (g.me) { if (D.showRealGhost) g.mesh = makeCar(g.color, .32, g.compound); continue; }
+  g.mesh = makeCar(g.color, 1, g.compound);
   g.tag = nameTag(g.code, g.color); g.mesh.add(g.tag);
 }
 function ghostAt(g, t) {
@@ -470,7 +511,7 @@ const player = {
   tyre: { c: meData.compound || 'MEDIUM', wear: Math.min(0.9, (meData.tyreAge || 1) / COMP(meData.compound).life), cold: 0, flat: 0 },
   dmg: { fw: 1, rw: 1, susp: 1, suspSide: 1, fwGone: false, rwGone: false, suspWarned: false },
 };
-player.mesh = makeCar(meData.color);
+player.mesh = makeCar(meData.color, 1, player.tyre.c);
 const speedOf = () => Math.hypot(player.vx, player.vy);
 const startLaps = Math.max(0, Math.floor(player.sUn / LEN));
 const targetLaps = startLaps + D.nLaps;
@@ -808,6 +849,7 @@ function pitStep(dt) {
 function service() {
   const P = player, c = pit.choice || suggestCompound();
   P.tyre = { c, wear: 0, cold: 1, flat: 0 };
+  setBand(P.mesh, c);
   const car = P.mesh.userData;
   if (pit.fwFix) { if (car.fw.parent !== P.mesh) { car.fw = car.fwProto.clone(); P.mesh.add(car.fw); } P.dmg.fw = 1; P.dmg.fwGone = false; P.dmg.fwWarn = false; }
   if (pit.rwFix) { if (car.rw.parent !== P.mesh) { car.rw = car.rwProto.clone(); P.mesh.add(car.rw); } P.dmg.rw = 1; P.dmg.rwGone = false; }
@@ -823,28 +865,90 @@ function endPit() {
 
 // ===================================================================== audio
 let audio = null;
+// Engine: a synthesised V6 firing cycle (6 uneven exhaust pulses with resonances, varied over 16 cycles so it
+// doesn't loop like a buzz), pitched by RPM, through a soft-clip "growl" stage and a throttle-dependent filter.
+const ENGINE_BASE_RPM = 6000;
+function engineBuffer(ctx) {
+  const sr = ctx.sampleRate, cyc = 2 * 60 / ENGINE_BASE_RPM, cycles = 16, n = Math.round(sr * cyc) * cycles;
+  const buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0), per = n / cycles;
+  const firing = [0, 0.165, 0.333, 0.5, 0.672, 0.833];        // slightly uneven, like a real crank
+  const res = [[310, 0.9], [620, 0.5], [1150, 0.28], [2300, 0.12]];
+  for (let c = 0; c < cycles; c++) {
+    for (let k = 0; k < 6; k++) {
+      const start = Math.floor(c * per + (firing[k] + (Math.random() - .5) * 0.012) * per);
+      const amp = (k % 2 ? 0.8 : 1) * (0.85 + Math.random() * 0.3), len = Math.floor(per * 0.45);
+      for (let i = 0; i < len; i++) {
+        const t = i / sr, env = Math.exp(-t * 420) * (1 - Math.exp(-t * 9000));
+        let v = 0;
+        for (const [f, a] of res) v += a * Math.sin(2 * Math.PI * f * t * (0.97 + 0.06 * (k / 6)));
+        d[(start + i) % n] += amp * env * v * 0.55;
+      }
+    }
+  }
+  for (let i = 0; i < n; i++) d[i] += (Math.random() * 2 - 1) * 0.04;     // mechanical noise
+  return buf;
+}
+function noiseBuffer(ctx, secs = 2) {
+  const b = ctx.createBuffer(1, ctx.sampleRate * secs, ctx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return b;
+}
+function makeEngineVoice(ctx, eb, dest) {
+  const src = ctx.createBufferSource(); src.buffer = eb; src.loop = true;
+  const sub = ctx.createBufferSource(); sub.buffer = eb; sub.loop = true;      // octave-down body
+  const shaper = ctx.createWaveShaper(), curve = new Float32Array(1024);
+  for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(2.4 * x); }
+  shaper.curve = curve;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.9;
+  const peak = ctx.createBiquadFilter(); peak.type = 'peaking'; peak.frequency.value = 1800; peak.gain.value = 4;
+  const subG = ctx.createGain(); subG.gain.value = 0.45;
+  const g = ctx.createGain(); g.gain.value = 0;
+  src.connect(shaper); sub.connect(subG); subG.connect(shaper);
+  shaper.connect(lp); lp.connect(peak); peak.connect(g); g.connect(dest);
+  src.start(); sub.start();
+  return { src, sub, lp, g };
+}
 function initAudio() {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-    o1.type = 'sawtooth'; o2.type = 'square'; f.type = 'lowpass'; f.frequency.value = 1500; g.gain.value = 0;
-    o1.connect(f); o2.connect(f); f.connect(g); g.connect(ctx.destination); o1.start(); o2.start();
-    // tyre squeal: band-passed noise
-    const buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), data = buf.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true;
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1300; bp.Q.value = 6;
+    const master = ctx.createDynamicsCompressor(); master.threshold.value = -14; master.ratio.value = 4;
+    const out = ctx.createGain(); out.gain.value = 0.9;
+    master.connect(out); out.connect(ctx.destination);
+    const eb = engineBuffer(ctx), nb = noiseBuffer(ctx);
+    const me = makeEngineVoice(ctx, eb, master);
+    const other = makeEngineVoice(ctx, eb, master);                 // the nearest rival, for passes
+    const pan = ctx.createStereoPanner(); other.g.disconnect(); other.g.connect(pan); pan.connect(master);
+    // turbo whistle + intake rush
+    const turbo = ctx.createOscillator(); turbo.type = 'sine';
+    const turboG = ctx.createGain(); turboG.gain.value = 0; turbo.connect(turboG); turboG.connect(master); turbo.start();
+    const rush = ctx.createBufferSource(); rush.buffer = nb; rush.loop = true;
+    const rushF = ctx.createBiquadFilter(); rushF.type = 'bandpass'; rushF.frequency.value = 900; rushF.Q.value = 0.7;
+    const rushG = ctx.createGain(); rushG.gain.value = 0; rush.connect(rushF); rushF.connect(rushG); rushG.connect(master); rush.start();
+    // tyre squeal: resonant band-passed noise
+    const sq = ctx.createBufferSource(); sq.buffer = nb; sq.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1300; bp.Q.value = 9;
     const sg = ctx.createGain(); sg.gain.value = 0;
-    noise.connect(bp); bp.connect(sg); sg.connect(ctx.destination); noise.start();
-    audio = { ctx, o1, o2, g, f, sg, bp };
-  } catch (e) { audio = null; }
+    sq.connect(bp); bp.connect(sg); sg.connect(master); sq.start();
+    // radio static bed (on while the engineer talks)
+    const st = ctx.createBufferSource(); st.buffer = nb; st.loop = true;
+    const stF = ctx.createBiquadFilter(); stF.type = 'bandpass'; stF.frequency.value = 2500; stF.Q.value = 1.2;
+    const stG = ctx.createGain(); stG.gain.value = 0; st.connect(stF); stF.connect(stG); stG.connect(out); st.start();
+    audio = { ctx, master, out, nb, me, other, pan, turbo, turboG, rushG, sg, bp, stG, lastGear: 1, lastThr: 0, popT: 0, rpm: 5000 };
+  } catch (e) { console.warn(e); audio = null; }
 }
 function tone(freq, dur, vol, type = 'sine', delay = 0) {
   if (!audio || muted) return;
   const { ctx } = audio, o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + delay;
   o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(vol, t);
-  o.connect(g); g.connect(ctx.destination); o.start(t);
+  o.connect(g); g.connect(audio.master); o.start(t);
   g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.stop(t + dur + 0.05);
+}
+function pop(vol) {   // overrun crackle: a short filtered noise burst
+  if (!audio || muted) return;
+  const { ctx } = audio, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), t = ctx.currentTime;
+  s.buffer = audio.nb; f.type = 'bandpass'; f.frequency.value = 500 + Math.random() * 900; f.Q.value = 1.5;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05 + Math.random() * 0.05);
+  s.connect(f); f.connect(g); g.connect(audio.master); s.start(t, Math.random()); s.stop(t + 0.12);
 }
 const thud = (s) => tone(70, 0.35, 0.3 * s, 'triangle');
 const radioBeep = () => { tone(1250, 0.07, 0.08); tone(1250, 0.07, 0.08, 'sine', 0.11); };
@@ -854,16 +958,50 @@ function gearInfo(kmh) {
   const lo = g ? GEAR_TOP[g - 1] : 0, hi = GEAR_TOP[g] === 400 ? 345 : GEAR_TOP[g];
   return { gear: g + 1, rpm: 4500 + clamp((kmh - lo) / (hi - lo), 0, 1) * 7500 };
 }
-function updateAudio(rpm) {
+function updateAudio(rpm, gear) {
   if (!audio) return;
-  const t = audio.ctx.currentTime, f = rpm / 60 * 3, on = !(muted || paused || !started);
-  audio.o1.frequency.setTargetAtTime(f, t, .03);
-  audio.o2.frequency.setTargetAtTime(f / 2, t, .03);
-  audio.f.frequency.setTargetAtTime(900 + player.thr * 2200, t, .05);
-  audio.g.gain.setTargetAtTime(on && !player.retired ? 0.022 + 0.04 * player.thr : 0, t, .05);
-  const sq = on && speedOf() > 8 ? Math.min(0.13, player.slip * 0.07) : 0;
-  audio.sg.gain.setTargetAtTime(sq, t, .04);
-  audio.bp.frequency.setTargetAtTime(player.lockF ? 1700 : 1200, t, .05);
+  const A_ = audio, t = A_.ctx.currentTime, on = !(muted || paused || !started) && !player.retired, thr = player.thr;
+  // wheelspin flares the revs; shifting up cuts the revs/ignition for a moment
+  rpm = Math.min(12500, rpm + (player.wspin ? 1800 : 0));
+  if (gear > A_.lastGear && on) { A_.me.g.gain.setTargetAtTime(0.02, t, 0.01); A_.shiftT = t + 0.06; tone(90, 0.08, 0.05, 'triangle'); }
+  A_.lastGear = gear;
+  const rate = rpm / ENGINE_BASE_RPM;
+  A_.me.src.playbackRate.setTargetAtTime(rate, t, 0.025);
+  A_.me.sub.playbackRate.setTargetAtTime(rate / 2, t, 0.025);
+  A_.me.lp.frequency.setTargetAtTime(700 + thr * 3800 + rpm * 0.12, t, 0.04);
+  const vol = on ? 0.10 + 0.22 * thr : 0;
+  if (!A_.shiftT || t > A_.shiftT) A_.me.g.gain.setTargetAtTime(vol, t, 0.04);
+  A_.turbo.frequency.setTargetAtTime(2600 + rpm * 0.45, t, 0.2);
+  A_.turboG.gain.setTargetAtTime(on ? 0.004 + 0.01 * thr * (rpm / 12000) : 0, t, 0.25);
+  A_.rushG.gain.setTargetAtTime(on ? (0.01 + 0.035 * thr) * Math.min(1, speedOf() / 60) : 0, t, 0.1);
+  // overrun pops when lifting at high revs
+  if (on && thr < 0.15 && A_.lastThr > 0.6 && rpm > 8500) A_.popT = t + 0.7;
+  if (on && t < A_.popT && Math.random() < 0.35) pop(0.08 + Math.random() * 0.1);
+  A_.lastThr = thr;
+  // tyres
+  const sq = on && speedOf() > 8 ? Math.min(0.16, player.slip * 0.08) : 0;
+  A_.sg.gain.setTargetAtTime(sq, t, .04);
+  A_.bp.frequency.setTargetAtTime(player.lockF ? 1750 : 1150, t, .05);
+  // nearest rival: volume by distance, pitch by its speed plus Doppler, panned left/right
+  let best = null, bd = 60;
+  for (const g of ghosts) {
+    if (g.me || !g.active) continue;
+    const dd = Math.hypot(g.x - player.x, g.y - player.y);
+    if (dd < bd) { bd = dd; best = g; }
+  }
+  if (best && on) {
+    const dx = best.x - player.x, dy = best.y - player.y, dist = Math.max(bd, 1);
+    const [wx, wy] = worldVel(), gvx = Math.cos(best.h) * best.v, gvy = Math.sin(best.h) * best.v;
+    const closing = -((gvx - wx) * dx + (gvy - wy) * dy) / dist;                 // m/s towards us
+    const dop = clamp(343 / (343 - closing), 0.8, 1.25);
+    const grpm = gearInfo(best.v * 3.6).rpm;
+    A_.other.src.playbackRate.setTargetAtTime(grpm / ENGINE_BASE_RPM * dop, t, 0.05);
+    A_.other.sub.playbackRate.setTargetAtTime(grpm / ENGINE_BASE_RPM * dop / 2, t, 0.05);
+    A_.other.lp.frequency.setTargetAtTime(2200, t, 0.1);
+    A_.other.g.gain.setTargetAtTime(Math.min(0.2, 2.2 / (dist + 6)), t, 0.06);
+    const side = -dx * Math.sin(player.h) + dy * Math.cos(player.h);             // + = left of us
+    A_.pan.pan.setTargetAtTime(clamp(-side / 10, -1, 1), t, 0.06);
+  } else A_.other.g.gain.setTargetAtTime(0, t, 0.1);
 }
 
 // ===================================================================== voices: commentator + race engineer
@@ -871,9 +1009,31 @@ const VOX = { on: true, synth: ('speechSynthesis' in window) ? window.speechSynt
 function pickVoices() {
   if (!VOX.synth) return;
   const en = VOX.synth.getVoices().filter((v) => /^en/i.test(v.lang));
-  VOX.comm = en.find((v) => /en-GB/i.test(v.lang) && /(male|daniel|george|ryan|arthur|oliver|thomas)/i.test(v.name))
-    || en.find((v) => /en-GB/i.test(v.lang)) || en[0] || null;
-  VOX.radio = en.find((v) => v !== VOX.comm && /(en-AU|en-IE|en-US)/i.test(v.lang)) || en.find((v) => v !== VOX.comm) || VOX.comm;
+  // score voices: neural/online voices (Edge "… Online (Natural)", Google online voices) sound human;
+  // the old offline ones (Microsoft David/Zira, eSpeak) sound robotic
+  const score = (v, accents, names) => {
+    let s = 0;
+    if (/natural|neural|online/i.test(v.name)) s += 100;
+    if (/google/i.test(v.name)) s += 60;
+    if (!v.localService) s += 20;
+    if (/david|zira|mark|espeak|hazel/i.test(v.name)) s -= 50;
+    accents.forEach((a, i) => { if (new RegExp(a, 'i').test(v.lang)) s += 30 - i * 8; });
+    if (names.test(v.name)) s += 15;
+    return s;
+  };
+  const best = (accents, names, avoid) => en.filter((v) => v !== avoid)
+    .sort((a, b) => score(b, accents, names) - score(a, accents, names))[0] || avoid || null;
+  VOX.comm = best(['en-GB', 'en-AU', 'en-US'], /ryan|thomas|george|daniel|brian|guy|uk english male/i, null);
+  VOX.radio = best(['en-GB', 'en-IE', 'en-AU', 'en-US'], /sonia|libby|maisie|connor|william|natasha|emily|uk english female/i, VOX.comm);
+  VOX.natural = !!(VOX.comm && /natural|neural|online|google/i.test(VOX.comm.name));
+  const el = document.getElementById('voiceNote');
+  if (el) el.textContent = voiceNote();
+}
+function voiceNote() {
+  const nm = (v) => v ? v.name.replace(/Microsoft |Online |\(Natural\) |\s*- English.*$/g, '').trim() : '';
+  if (!VOX.synth || !VOX.comm) return '🎙 No speech voices in this browser – commentary shows as captions.';
+  return `🎙 Commentator: ${nm(VOX.comm)} · Engineer: ${nm(VOX.radio)}` +
+    (VOX.natural ? '' : ' – for far more natural voices, open this page in Microsoft Edge (or Chrome).');
 }
 if (VOX.synth) { pickVoices(); VOX.synth.onvoiceschanged = pickVoices; }
 let commTimer = 0, radioTimer = 0;
@@ -902,11 +1062,15 @@ function pump() {
   const it = VOX.q.shift();
   if (!it) return;
   const u = new SpeechSynthesisUtterance(it.text);
-  if (it.kind === 'radio') { u.voice = VOX.radio; u.rate = 1.08; u.pitch = 0.8; radioBeep(); }
-  else { u.voice = VOX.comm; u.rate = 1.13; u.pitch = 1.05; }
+  const radio = it.kind === 'radio';
+  // natural voices sound best near their normal speed; robotic ones a touch faster
+  if (radio) { u.voice = VOX.radio; u.rate = VOX.natural ? 1.04 : 1.08; u.pitch = 1; radioBeep(); }
+  else { u.voice = VOX.comm; u.rate = VOX.natural ? 1.1 : 1.13; u.pitch = 1; }
   u.volume = 1;
   VOX.busy = true; VOX.since = now;
-  u.onend = u.onerror = () => { VOX.busy = false; setTimeout(pump, 150); };
+  const static_ = (on) => { if (audio && !muted) audio.stG.gain.setTargetAtTime(on ? 0.025 : 0, audio.ctx.currentTime, 0.03); };
+  if (radio) static_(true);
+  u.onend = u.onerror = () => { VOX.busy = false; if (radio) { static_(false); radioBeep(); } setTimeout(pump, 150); };
   VOX.synth.speak(u);
 }
 
@@ -931,6 +1095,7 @@ function handleEvent(e) {
   if (e.type === 'pit') {
     if (!g || g.me) return;
     g.pitT = simT;
+    if (e.compound) setTimeout(() => setBand(g.mesh, e.compound), 6000);
     if (e.compound) g.compound = e.compound;
     const pos = posOf(g.code);
     say(pick([
@@ -1074,7 +1239,7 @@ function drawSpeed() {
   $('thr').style.width = (player.thr * 100) + '%';
   $('brk').style.width = (player.brk * 100) + '%';
   $('warn').textContent = player.lockF ? 'LOCK-UP' : player.wspin ? 'WHEELSPIN' : player.off ? 'OFF TRACK' : '';
-  updateAudio(gi.rpm);
+  updateAudio(gi.rpm, gi.gear);
 }
 
 // minimap
@@ -1144,6 +1309,7 @@ overlay(`
   <p>You are <b style="color:${meData.color}">${meData.name}</b> (${meData.team}) on ${COMP(player.tyre.c).name}s, starting <b>P${startPos}</b> on lap ${D.startLap} for <b>${D.nLaps} lap${D.nLaps > 1 ? 's' : ''}</b>.
   Everyone else drives exactly what they did in the real race${D.showRealGhost ? ` – the see-through car is the real ${D.player}` : ''}. Assists: ${assistTxt}.</p>
   <p style="font-size:13px;color:#c8ccd4">🏎️ Your car: <b>${YEAR} ${meData.team || ''}</b> – ${ERA.name} spec (${CAR.m} kg)${TUNE.target ? `, tuned so a perfect lap equals ${ME}'s best race lap of <b>${fmt(TUNE.target)}</b> (lap ${D.target.lapNo}, ${COMP(D.target.compound).name}s). You can match the real ${D.player}, not out-run them.` : '.'}</p>
+  <p id="voiceNote" style="font-size:12px;color:#9aa0aa">${voiceNote()}</p>
   <div class="keys">
     <span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd><kbd>→</kbd></span><span>Throttle · brake (hold when stopped to reverse) · steer (or WASD)</span>
     <span><kbd>B</kbd> · <kbd>Y</kbd>/<kbd>N</kbd></span><span>Box this lap · answer your engineer</span>
@@ -1207,7 +1373,7 @@ function updateGhosts(dt = 0) {
       g.mesh.visible = true;
       g.mesh.position.copy(W(g.x, g.y, p.z));
       g.mesh.rotation.set(0, g.h, 0);
-      for (const w of g.mesh.userData.wheels) w.rotation.y += g.v * dt / 0.35;
+      for (const w of g.mesh.userData.wheels) spinWheel(w, g.v * dt / 0.36);
       if (g.tag) g.tag.visible = camera.position.distanceTo(g.mesh.position) < 160;
     }
   }
@@ -1217,7 +1383,7 @@ function placePlayer(dt) {
   const pitch = Math.atan2(ahead.z - pr.z, 4);
   m.position.copy(W(player.x, player.y, player.z + (player.off ? -0.08 : 0)));
   m.rotation.set(0, player.h, pitch * Math.cos(player.h - Math.atan2(pr.ty, pr.tx)));
-  for (const w of m.userData.wheels) w.rotation.y += (player.lockF ? 0 : player.vx) * dt / 0.35;
+  for (const w of m.userData.wheels) spinWheel(w, (player.lockF ? 0 : player.vx) * dt / 0.36);
 }
 const CAMS = ['Chase', 'Cockpit', 'TV'];
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();

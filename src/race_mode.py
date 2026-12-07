@@ -9,6 +9,7 @@ Builds a compact JSON payload for the browser game (src/race_mode.html):
 """
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from src import f1_data
 STEP = 4.0  # metres between centre-line points
 DT = 0.5  # seconds between ghost samples
 HTML_TEMPLATE = Path(__file__).resolve().parent / "race_mode.html"
+CAR_MODEL = Path(__file__).resolve().parent / "static" / "f1car.glb"   # built by scripts/build_car_model.py
 
 
 # --------------------------------------------------------------------------- geometry
@@ -311,4 +313,5 @@ def render_html(payload: dict, show_ghost: bool = True, assists: dict | None = N
     payload = dict(payload, showRealGhost=bool(show_ghost),
                    assists=assists or {"abs": False, "tc": True, "stab": True})
     data = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
-    return HTML_TEMPLATE.read_text(encoding="utf-8").replace("__DATA__", data)
+    car = base64.b64encode(CAR_MODEL.read_bytes()).decode() if CAR_MODEL.exists() else ""
+    return HTML_TEMPLATE.read_text(encoding="utf-8").replace("__CAR_GLB__", car).replace("__DATA__", data)
