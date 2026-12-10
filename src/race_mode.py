@@ -311,9 +311,11 @@ def _race_control(session, t0s: float, t1s: float) -> list[dict]:
     return out
 
 
-def render_html(payload: dict, show_ghost: bool = True, assists: dict | None = None) -> str:
+def render_html(payload: dict, show_ghost: bool = True, assists: dict | None = None,
+                voice_bank: dict | None = None) -> str:
     payload = dict(payload, showRealGhost=bool(show_ghost),
-                   assists=assists or {"abs": False, "tc": True, "stab": True})
+                   assists=assists or {"abs": False, "tc": True, "stab": True},
+                   voiceBank=voice_bank or {}, voiceBase="app/static/voice/")
     data = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
     # team car models in ./static/cars (served by Streamlit at app/static/cars/) – used for their season
     payload["carModels"] = sorted(p.stem for p in TEAM_MODELS.glob("*.glb")) if TEAM_MODELS.exists() else []

@@ -25,6 +25,10 @@ pip-log.txt
 # config.toml (theme) is committed; secrets stay private.
 .streamlit/secrets.toml
 
+# --- RACE MODE COMMENTATOR CLIPS ---
+# Generated per race by src/voice.py (Fish Audio); recreated on demand.
+static/voice/
+
 # --- OPERATING SYSTEMS ---
 # Junk files created by Windows or Mac.
 .DS_Store

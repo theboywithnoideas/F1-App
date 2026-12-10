@@ -1,7 +1,7 @@
 import streamlit as st
 import streamlit.components.v1 as components
 
-from src import f1_data, race_mode
+from src import f1_data, race_mode, voice
 from src.ui import load_or_stop, session_picker
 
 year, rnd, event_name, sess_name = session_picker(session_filter=("Race", "Sprint"), key_prefix="rm")
@@ -70,8 +70,18 @@ with st.spinner("Building the circuit and the field…"):
         st.error(f"Couldn't build this race: {exc}")
         st.stop()
 
+bank = {}
+if voice.enabled():
+    lines = voice.commentary_lines(payload)
+    bar = st.progress(0.0, text="🎙 Recording the commentator…")
+    bank, verr = voice.build_bank(lines, lambda d, n: bar.progress(d / max(n, 1),
+                                                                    text=f"🎙 Recording the commentator… {d}/{n} lines"))
+    bar.empty()
+    if verr:
+        st.warning(f"Commentator voice: {verr} – lines that couldn't be voiced use your browser's voice.")
+
 st.caption("Click the game once so it receives your keyboard. Press **F** for fullscreen.")
-components.html(race_mode.render_html(payload, cfg[6], cfg[7] if len(cfg) > 7 else None), height=720,
+components.html(race_mode.render_html(payload, cfg[6], cfg[7] if len(cfg) > 7 else None, bank), height=720,
                 scrolling=False)
 
 with st.expander("How it works"):
