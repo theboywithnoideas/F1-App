@@ -40,6 +40,17 @@
   .bar div { height: 100%; width: 0; }
   #warn { font-size: 11px; font-weight: 900; height: 14px; color: #ffb000; }
   #map { left: 16px; bottom: 16px; }
+  #tele { right: 16px; bottom: 158px; width: 170px; font-size: 10px; font-family: Consolas, monospace;
+          display: flex; gap: 6px; align-items: center; box-sizing: border-box; }
+  #tele canvas { flex: none; }
+  #tele .cols { flex: 1; min-width: 0; }
+  #tele .tl { display: flex; justify-content: space-between; color: #9aa0aa; line-height: 13px; white-space: pre; }
+  #tele .tl b { color: #fff; }
+  #tele .bar.wide { width: 100%; margin: 2px 0 3px; }
+  #tele .steer { position: relative; height: 6px; background: #333; border-radius: 3px; margin: 2px 0 3px; overflow: hidden; }
+  #tele .steer div { position: absolute; top: 0; height: 100%; }
+  #tSteerLim { background: #555; }
+  #tSteerBar { background: #4aa8ff; }
   #banner { top: 21%; left: 50%; transform: translateX(-50%); font-size: 30px; font-weight: 900;
     padding: 6px 22px; border-radius: 8px; display: none; text-shadow: 0 2px 6px #000; white-space: nowrap; }
   #flag { top: 10px; left: 50%; transform: translateX(-50%); font-weight: 900; padding: 4px 16px; border-radius: 6px;
@@ -81,12 +92,22 @@
     <div class="bars"><div class="bar"><div id="thr" style="background:#3ddc84"></div></div>
       <div class="bar"><div id="brk" style="background:#E10600"></div></div></div>
   </div>
+  <div id="tele" class="hud panel">
+    <canvas id="gball" width="72" height="72"></canvas><div class="cols">
+    <div class="tl"><span>LAT G</span><b id="tLat">0.0</b></div>
+    <div class="tl"><span>LONG G</span><b id="tLong">0.0</b></div>
+    <div class="tl"><span>STEER</span><b id="tSteer">0.0°</b></div>
+    <div class="steer"><div id="tSteerLim"></div><div id="tSteerBar"></div></div>
+    <div class="tl"><span>BRAKE</span><b id="tBrk">0 bar</b></div>
+    <div class="bar wide"><div id="tBrkBar" style="background:#E10600"></div></div>
+    <div class="tl"><span>DF</span><b id="tDf">0 kg</b></div>
+  </div></div>
   <canvas id="map" class="hud panel" width="210" height="210"></canvas>
   <div id="flag" class="hud"></div>
   <div id="banner" class="hud"></div>
   <div id="radio" class="hud panel"><div class="h" id="radioH">📻 TEAM RADIO</div><div id="radioT"></div><div class="ask" id="radioAsk"></div></div>
   <div id="comm" class="hud"></div>
-  <div id="help" class="hud">↑ throttle · ↓ brake · ←→ steer · B box · Y/N answer radio · 1/2/3 tyres · C camera · V voices · R reset · P pause · M sound · F fullscreen</div>
+  <div id="help" class="hud">↑ throttle · ↓ brake · ←→ steer · B box · Y/N answer radio · 1/2/3 tyres · C camera · T telemetry · V voices · R reset · P pause · M sound · F fullscreen</div>
   <div id="lights"><div class="light"></div><div class="light"></div><div class="light"></div><div class="light"></div><div class="light"></div></div>
   <div id="overlay"></div>
   <div id="err"></div>
@@ -823,6 +844,8 @@ function physics(dt) {
     }
     else if (P.thr < 0.05) rev = -2600 * P.brk;
   }
+  // lifting off: engine braking on the rear axle (a little lift-off oversteer, never enough to lock)
+  if (P.thr < 0.05 && P.brk < 0.05 && vx > 3) bR += Math.min(0.18 * limR, 2200 * Math.min(1, vx / 30));
   if (A.abs) { bF = Math.min(bF, 0.96 * limF); bR = Math.min(bR, 0.96 * limR); }
   // TC also leaves the rears enough grip to hold the corner (no power oversteer with it on)
   if (A.tc) drive = Math.min(drive, 0.92 * limR, capR * Math.sqrt(Math.max(0.06, 1 - (P.latR || 0) ** 2)) * 0.9);
@@ -870,6 +893,15 @@ function physics(dt) {
     P.vy *= 1 - Math.min(1, dt * 10) * (1 - w);
   }
   P.axs += (ax - P.axs) * Math.min(1, dt * 8);
+  // telemetry: what an accelerometer in the car reads (forces / mass), road-wheel angle, brake line use
+  const gLat = (FyR + FyF * cd + FxF * sd) / CAR.m / G, gLong = (FxR + FxF * cd - FyF * sd - drag) / CAR.m / G;
+  const tk = Math.min(1, dt * 10);
+  P.gLat = (P.gLat || 0) + (gLat - (P.gLat || 0)) * tk;
+  P.gLong = (P.gLong || 0) + (gLong - (P.gLong || 0)) * tk;
+  P.delta = delta; P.steerMax = maxSteer(Math.abs(vx));
+  P.brkP = P.lockF || P.lockR ? Math.max(bF + bR, P.brk * CAR.brake) / CAR.brake : (bF + bR) / CAR.brake;
+  if (P.brk < 0.05) P.brkP = 0;
+  P.df = DF * (CAR.bal * frontAero() + (1 - CAR.bal) * rearAero());
   // gravel: the car digs in and slides straight on, the stones knock it about; kerbs bump it
   const spd = Math.abs(vx);
   if (P.surf === SURF.GRAVEL) {
@@ -1585,6 +1617,35 @@ function drawSpeed() {
   $('warn').textContent = player.stuckT > 2.5 ? 'BEACHED – PRESS R' : player.lockF ? 'LOCK-UP' : player.wspin ? 'WHEELSPIN'
     : player.surf === SURF.GRAVEL ? 'GRAVEL' : player.off ? 'OFF TRACK' : '';
   updateAudio(gi.rpm, gi.gear);
+  drawTele();
+}
+// live telemetry: g-g circle (dot = the car's acceleration: up = speeding up, left = turning left)
+const gb = $('gball').getContext('2d');
+let teleOn = true;
+const MAX_LOCK = maxSteer(0);
+function drawTele() {
+  if (!teleOn) return;
+  const P = player, gl = P.gLat || 0, gn = P.gLong || 0, c = 36, k = 33 / 6;   // outer ring = 6 g
+  gb.clearRect(0, 0, 72, 72);
+  gb.strokeStyle = '#3a3f48'; gb.lineWidth = 1;
+  for (const r of [2, 4, 6]) { gb.beginPath(); gb.arc(c, c, r * k, 0, Math.PI * 2); gb.stroke(); }
+  gb.beginPath(); gb.moveTo(c, 2); gb.lineTo(c, 70); gb.moveTo(2, c); gb.lineTo(70, c); gb.stroke();
+  gb.fillStyle = '#6b717c'; gb.font = '8px Consolas, monospace'; gb.fillText('2', c + 2 * k * .72 + 1, c - 2 * k * .72); gb.fillText('4g', c + 4 * k * .72 + 1, c - 4 * k * .72);
+  const x = c - clamp(gl, -6.5, 6.5) * k, y = c - clamp(gn, -6.5, 6.5) * k;
+  gb.fillStyle = gn < -0.3 ? '#E10600' : '#3ddc84';
+  gb.beginPath(); gb.arc(x, y, 4, 0, Math.PI * 2); gb.fill();
+  $('tLat').textContent = Math.abs(gl).toFixed(1) + (gl > 0.15 ? ' L' : gl < -0.15 ? ' R' : '  ');
+  $('tLong').textContent = (gn >= 0 ? '+' : '') + gn.toFixed(1);
+  const deg = (P.delta || 0) * 180 / Math.PI;
+  $('tSteer').textContent = Math.abs(deg).toFixed(1) + '°' + (deg > 0.2 ? ' L' : deg < -0.2 ? ' R' : '  ');
+  // grey band = lock allowed at this speed, blue = what you're using (centre = straight ahead)
+  const lim = (P.steerMax || MAX_LOCK) / MAX_LOCK * 50, use = clamp((P.delta || 0) / MAX_LOCK * 50, -50, 50);
+  Object.assign($('tSteerLim').style, { left: (50 - lim) + '%', width: (2 * lim) + '%' });
+  Object.assign($('tSteerBar').style, { left: (50 - Math.max(use, 0)) + '%', width: Math.max(1, Math.abs(use)) + '%' });
+  const bp = clamp(P.brkP || 0, 0, 1);   // ~120 bar line pressure at full braking force
+  $('tBrk').textContent = Math.round(bp * 120) + ' bar';
+  $('tBrkBar').style.width = (bp * 100) + '%';
+  $('tDf').textContent = Math.round((P.df || 0) / G) + ' kg';
 }
 
 // minimap
@@ -1721,6 +1782,7 @@ overlay(`
     <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span><span>Tyres for the next stop: soft / medium / hard</span>
     <span><kbd>C</kbd> <kbd>V</kbd> <kbd>M</kbd></span><span>Camera · voices on/off · engine sound</span>
     <span><kbd>R</kbd> <kbd>P</kbd> <kbd>F</kbd></span><span>Reset car · pause · fullscreen</span>
+    <span><kbd>T</kbd></span><span>Telemetry: g-force, steering angle, brake pressure</span>
     <span>🎮</span><span>Gamepad: left stick + triggers</span>
   </div>
   <p style="font-size:12px">Brake in a straight line, ease on the throttle out of slow corners. Lock the fronts and you'll flat-spot them; hit the wall and the wings can come off.</p>
@@ -1872,6 +1934,7 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyC') { camMode = (camMode + 1) % 3; banner(CAMS[camMode] + ' cam', '#333333', 600); }
   if (e.code === 'KeyR') respawn();
+  if (e.code === 'KeyT') { teleOn = !teleOn; $('tele').style.display = teleOn ? '' : 'none'; }
   if (e.code === 'KeyM') { muted = !muted; banner(muted ? 'Sound off' : 'Sound on', '#333333', 600); }
   if (e.code === 'KeyV') { VOX.on = !VOX.on; if (!VOX.on && VOX.synth) { VOX.synth.cancel(); VOX.q.length = 0; VOX.busy = false; } banner(VOX.on ? 'Voices on' : 'Voices off', '#333333', 700); }
   if (e.code === 'KeyF') { const w = $('wrap'); (document.fullscreenElement ? document.exitFullscreen() : w.requestFullscreen?.())?.catch?.(() => {}); }
