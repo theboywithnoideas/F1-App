@@ -2,7 +2,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from src import f1_data, race_mode, voice
-from src.ui import load_or_stop, session_picker
+from src.ui import session_picker
 
 year, rnd, event_name, sess_name = session_picker(session_filter=("Race", "Sprint"), key_prefix="rm")
 st.title("Race Mode")
@@ -14,11 +14,71 @@ if sess_name not in ("Race", "Sprint"):
     st.info("Pick a Race or Sprint session in the sidebar.")
     st.stop()
 
-session = load_or_stop(year, rnd, sess_name, telemetry=True)
-laps = session.laps
-if laps.empty:
-    st.info("No lap data for this session.")
+def _embed(html: str):
+    """The game in an iframe (st.iframe replaces components.html in newer Streamlit)."""
+    if hasattr(st, "iframe"):
+        st.iframe(html, height=720)
+    else:
+        components.html(html, height=720, scrolling=False)
+
+
+def _voice_bank(payload):
+    if not voice.enabled():
+        return {}
+    lines = voice.commentary_lines(payload)
+    bar = st.progress(0.0, text="🎙 Recording the commentator…")
+    bank, verr = voice.build_bank(lines, lambda d, n: bar.progress(d / max(n, 1),
+                                                                    text=f"🎙 Recording the commentator… {d}/{n} lines"))
+    bar.empty()
+    if verr:
+        st.warning(f"Commentator voice: {verr} – lines that couldn't be voiced use your browser's voice.")
+    return bank
+
+
+def free_drive(reason: str):
+    """No timing data for this session: drive the real circuit on your own instead."""
+    ev = f1_data.event_schedule(year)
+    row = ev[ev["RoundNumber"] == rnd]
+    loc = str(row["Location"].iloc[0]) if not row.empty else ""
+    country = str(row["Country"].iloc[0]) if not row.empty else ""
+    lay = race_mode.find_layout(event_name, loc, country)
+    st.warning(f"⚠️ **Race data not found** for {year} {event_name} · {sess_name} ({reason}).")
+    if lay is None:
+        st.info("This circuit's layout isn't bundled either, so there's nothing to drive here yet – pick another race.")
+        st.stop()
+    st.markdown(f"You can still drive the real **{lay.get('name') or event_name}** layout on your own – "
+                "no rivals, just you, the lap timer and the fastest real race lap to chase.")
+    with st.form("free_drive"):
+        a, b, c = st.columns([2, 2, 1])
+        name = a.text_input("Your name", "Rookie", max_chars=20)
+        team = b.selectbox("Team", list(race_mode.SOLO_TEAMS))
+        laps_n = c.number_input("Laps", 1, 20, 3)
+        x1, x2, x3 = st.columns(3)
+        abs_ = x1.toggle("ABS (no lock-ups)", value=False)
+        tc = x2.toggle("Traction control", value=True)
+        stab = x3.toggle("Stability assist", value=True)
+        go_free = st.form_submit_button("🏁 Drive the track", type="primary")
+    if go_free:
+        st.session_state["rm_free"] = (year, rnd, sess_name, name.strip() or "Rookie", team, int(laps_n),
+                                       {"abs": abs_, "tc": tc, "stab": stab})
+    cfg_f = st.session_state.get("rm_free")
+    if not cfg_f or cfg_f[:3] != (year, rnd, sess_name):
+        st.stop()
+    payload = race_mode.build_solo_payload(year, event_name, loc, country, cfg_f[5], cfg_f[3], cfg_f[4])
+    bank = _voice_bank(payload)
+    st.caption("Click the game once so it receives your keyboard. Press **F** for fullscreen.")
+    _embed(race_mode.render_html(payload, False, cfg_f[6], bank))
     st.stop()
+
+
+with st.spinner(f"Loading {year} R{rnd} {sess_name} timing data (first load can take ~30–60 s)…"):
+    try:
+        session = f1_data.load_session(year, rnd, sess_name, True)
+        laps = session.laps
+    except Exception as exc:
+        session, laps, load_err = None, None, str(exc)
+if session is None or laps is None or laps.empty:
+    free_drive(load_err if session is None else "no laps in this session")
 total = int(laps["LapNumber"].max())
 order = f1_data.driver_order(session)
 
@@ -70,19 +130,10 @@ with st.spinner("Building the circuit and the field…"):
         st.error(f"Couldn't build this race: {exc}")
         st.stop()
 
-bank = {}
-if voice.enabled():
-    lines = voice.commentary_lines(payload)
-    bar = st.progress(0.0, text="🎙 Recording the commentator…")
-    bank, verr = voice.build_bank(lines, lambda d, n: bar.progress(d / max(n, 1),
-                                                                    text=f"🎙 Recording the commentator… {d}/{n} lines"))
-    bar.empty()
-    if verr:
-        st.warning(f"Commentator voice: {verr} – lines that couldn't be voiced use your browser's voice.")
+bank = _voice_bank(payload)
 
 st.caption("Click the game once so it receives your keyboard. Press **F** for fullscreen.")
-components.html(race_mode.render_html(payload, cfg[6], cfg[7] if len(cfg) > 7 else None, bank), height=720,
-                scrolling=False)
+_embed(race_mode.render_html(payload, cfg[6], cfg[7] if len(cfg) > 7 else None, bank))
 
 with st.expander("How it works"):
     st.markdown(
@@ -98,6 +149,13 @@ with st.expander("How it works"):
         "- **Physics**: a two-axle tyre model with slip angles, weight transfer and downforce split front/rear. "
         "Brake too hard without ABS and the fronts lock (and flat-spot); too much throttle without traction "
         "control and the rears spin up; carry too much speed and the car will spin.\n"
+        "- **Grip**: the racing line has the most grip – off it the tarmac is dusty and full of marbles. "
+        "Braking while turning shares the tyre's grip, so trail-braking too hard locks a front or spins you.\n"
+        "- **Run-off**: gravel bogs you down fast (dust, stones, dirty tyres for half a lap) and can beach the "
+        "car (press **R** for the marshals); grass is slippery; kerbs rumble and unsettle the car. "
+        "Silverstone uses the real circuit with its real gravel traps and barriers.\n"
+        "- **No data yet?** If a session's timing hasn't been published, you can still drive its circuit on "
+        "your own (free drive).\n"
         "- **Damage**: hit the wall or another car and you can lose the front or rear wing (less downforce on "
         "that axle), damage the suspension, or crash out.\n"
         "- **Tyres & pit stops**: tyres wear with distance and sliding. Press **B** (or answer your engineer "

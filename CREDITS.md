@@ -22,6 +22,20 @@ textures reduced to 512 px JPEG, and the model split into body, front wing, rear
 The generic car used for other teams and seasons (`src/static/f1car.glb`) was built for this project
 by `scripts/build_car_model.py`.
 
+## Race Mode circuit models
+
+`static/tracks/silverstone.glb` is based on ["Silverstone Circuit 2024 layout"](https://skfb.ly/pLNJP) by
+**Dave Love** on Sketchfab, licensed under
+[Creative Commons Attribution 4.0](http://creativecommons.org/licenses/by/4.0/).
+
+**Changes made:** trackside clutter removed (tractors, TV gear, marshals, flags), heavy parts simplified
+(~1.2M → ~345k faces), Draco-compressed with WebP textures, and a surface map baked from it
+(`silverstone.surface.json`: tarmac / kerb / grass / gravel / barrier and ground height) – see
+`scripts/optimize_track_model.py`.
+
+`static/tracks/layouts.json` (used for a free drive when a session has no timing data) is built from
+OpenF1 GPS traces by `scripts/build_track_layouts.py`.
+
 ## Race Mode engine sound
 
 `src/static/engine_loop.wav` is a 1.3 s loop cut from "F1 racing car sound" by **wings_of_freedom** on

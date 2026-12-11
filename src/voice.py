@@ -74,7 +74,9 @@ def commentary_lines(payload: dict) -> list[str]:
               "And that's the end of the race for {ME}.", "{ME} is out! What a disappointment.",
               "{ME} has spun it!", "Oh! {ME} loses it and spins!", "Around goes {ME}!",
               "Big lock-up from {ME}!", "Smoke from the fronts, {ME} locks up!", "{ME} locks up and goes deep!",
-              "Personal best for {ME}!", "Quickest lap yet from {ME}!"):
+              "Personal best for {ME}!", "Quickest lap yet from {ME}!",
+              "{ME} runs wide into the gravel!", "{ME} is through the gravel!", "Off goes {ME}, into the gravel trap!",
+              "{ME} is beached in the gravel!"):
         add(t.format(ME=ME))
     for c in COMP_NAMES.values():
         add(f"{ME} pits for {c} tyres.")

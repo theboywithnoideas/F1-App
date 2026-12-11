@@ -18,6 +18,20 @@ import pandas as pd
 
 from src import f1_data
 
+TRACKS = Path(__file__).resolve().parent.parent / "static" / "tracks"
+LAYOUTS = TRACKS / "layouts.json"   # scripts/build_track_layouts.py
+TRACK_MODELS = {"silverstone": ("silverstone",)}   # model name → words in the event location / circuit name
+
+
+def track_key(*names) -> str | None:
+    """Which circuit model (static/tracks/<key>.glb, built by scripts/optimize_track_model.py) fits this event."""
+    text = " ".join(str(n or "") for n in names).lower()
+    return next((k for k, words in TRACK_MODELS.items() if any(w in text for w in words)), None)
+SOLO_TEAMS = {   # team → colour for a free drive (no race data)
+    "Red Bull Racing": "#3671C6", "Ferrari": "#E8002D", "McLaren": "#FF8000", "Mercedes": "#27F4D2",
+    "Aston Martin": "#229971", "Alpine": "#0093CC", "Williams": "#64C4FF", "Racing Bulls": "#6692FF",
+    "Haas F1 Team": "#B6BABD", "Audi": "#BB0A30", "Cadillac": "#C8A45D",
+}
 STEP = 4.0  # metres between centre-line points
 DT = 0.5  # seconds between ghost samples
 HTML_TEMPLATE = Path(__file__).resolve().parent / "race_mode.html"
@@ -234,6 +248,7 @@ def build_payload(session, player: str, start_lap: int, n_laps: int) -> dict:
         "year": int(session.event.year),
         "target": target,
         "ghosts": ghosts,
+        "trackKey": track_key(session.event.get("Location"), session.event.get("EventName")),
     }
 
 
@@ -311,15 +326,74 @@ def _race_control(session, t0s: float, t1s: float) -> list[dict]:
     return out
 
 
+def _layouts() -> dict:
+    if not hasattr(_layouts, "data"):
+        _layouts.data = json.loads(LAYOUTS.read_text(encoding="utf-8")) if LAYOUTS.exists() else {}
+    return _layouts.data
+
+
+def find_layout(event_name: str, location: str = "", country: str = "") -> dict | None:
+    """The bundled centre-line of an event's circuit (by event name, then location, then country)."""
+    data = _layouts()
+    aliases, layouts = data.get("aliases", {}), data.get("layouts", {})
+    for alias in (location, event_name):   # location first: an event name can move (Spanish GP → Madrid)
+        key = aliases.get(str(alias or "").strip().lower())
+        if key is not None and str(key) in layouts:
+            return layouts[str(key)]
+    loc = str(location or "").lower()
+    for lay in layouts.values():   # partial names ("Yas Marina" vs "Yas Island")
+        names = " ".join(str(lay.get(k) or "") for k in ("name", "location", "meeting")).lower()
+        if loc and (loc in names or any(w in names for w in loc.split() if len(w) > 3)):
+            return lay
+    same = [lay for lay in layouts.values() if str(lay.get("country", "")).lower() == str(country or "").lower()]
+    return same[0] if len(same) == 1 else None
+
+
+def build_solo_payload(year: int, event_name: str, location: str, country: str, n_laps: int,
+                       name: str, team: str) -> dict:
+    """A free drive on the real circuit when the session has no timing data: no rivals, standing start."""
+    lay = find_layout(event_name, location, country)
+    if lay is None:
+        raise ValueError(f"No track layout bundled for {event_name}.")
+    pts = np.asarray(lay["pts"], dtype=float)
+    code = "".join(ch for ch in name.upper() if ch.isalpha())[:3] or "YOU"
+    me = {
+        "code": code, "name": name, "team": team, "color": SOLO_TEAMS.get(team, "#E10600"),
+        "compound": "MEDIUM", "tyreAge": 1.0,
+        "s": [-80] * 4, "d": [0] * 4,          # 8 m behind the line on the grid (units of 0.1 m)
+        "realLaps": {}, "realPits": [],
+    }
+    ref = float(lay.get("refLap") or 90.0)
+    return {
+        "solo": True,
+        "pitSide": -1.0,
+        "events": [],
+        "event": f"{event_name} {year} · Free drive",
+        "track": {"pts": np.round(pts, 2).tolist(), "length": float(lay["length"]),
+                  "rotation": float(lay.get("rotation") or 0.0)},
+        "dt": DT, "n": 4, "player": code, "startLap": 1, "nLaps": int(n_laps), "totalLaps": int(n_laps),
+        "refLap": ref, "year": int(year),
+        # tuned to the fastest real race lap there (from the layout's own race)
+        "target": {"lap": ref, "lapNo": 0, "compound": "SOFT", "tyreAge": 3.0},
+        "ghosts": [me],
+        "trackName": lay.get("name"),
+        "trackKey": track_key(lay.get("name"), lay.get("location"), location),
+    }
+
+
 def render_html(payload: dict, show_ghost: bool = True, assists: dict | None = None,
                 voice_bank: dict | None = None) -> str:
     payload = dict(payload, showRealGhost=bool(show_ghost),
                    assists=assists or {"abs": False, "tc": True, "stab": True},
                    voiceBank=voice_bank or {}, voiceBase="app/static/voice/")
-    data = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
     # team car models in ./static/cars (served by Streamlit at app/static/cars/) – used for their season
     payload["carModels"] = sorted(p.stem for p in TEAM_MODELS.glob("*.glb")) if TEAM_MODELS.exists() else []
     payload.setdefault("carBase", "app/static/cars/")
+    key = payload.get("trackKey")
+    if key and (TRACKS / f"{key}.glb").exists() and (TRACKS / f"{key}.surface.json").exists():
+        payload["trackModel"] = key
+        payload.setdefault("trackBase", "app/static/tracks/")
+    data = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
     car = base64.b64encode(CAR_MODEL.read_bytes()).decode() if CAR_MODEL.exists() else ""
     eng = base64.b64encode(ENGINE_LOOP.read_bytes()).decode() if ENGINE_LOOP.exists() else ""
     return (HTML_TEMPLATE.read_text(encoding="utf-8").replace("__CAR_GLB__", car).replace("__ENGINE_WAV__", eng)

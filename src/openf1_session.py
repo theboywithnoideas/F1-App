@@ -35,16 +35,20 @@ class OpenF1Unavailable(RuntimeError):
 
 def _get(endpoint: str, **params) -> list[dict]:
     url = f"{BASE}/{endpoint}"
-    for attempt in range(7):
+    for attempt in range(9):
         try:
             r = _http.get(url, params=params, timeout=90)
         except requests.RequestException as exc:
-            if attempt == 6:
+            if attempt == 8:
                 raise OpenF1Unavailable(f"OpenF1 unreachable: {exc}") from exc
             time.sleep(1 + attempt)
             continue
         if r.status_code == 429 or r.status_code >= 500:
-            time.sleep(1.5 * (attempt + 1))
+            try:
+                wait = float(r.headers.get("Retry-After", ""))
+            except ValueError:
+                wait = 2.0 * (attempt + 1)
+            time.sleep(min(max(wait, 1.0), 20.0))
             continue
         if r.status_code == 404:
             return []
@@ -137,14 +141,27 @@ class _LazyTelemetry(dict):
         if self._all:
             return
         todo = [d for d in self._drivers if not dict.__contains__(self, d)]
-        with cf.ThreadPoolExecutor(max_workers=4) as ex:
-            for d, tel in zip(todo, ex.map(self._loader, todo)):
-                dict.__setitem__(self, d, tel)
-        self._all = True
+
+        def safe(d):
+            try:
+                return self._loader(d)
+            except Exception:
+                return None          # skipped now, retried on the next access
+
+        failed = False
+        with cf.ThreadPoolExecutor(max_workers=3) as ex:
+            for d, tel in zip(todo, ex.map(safe, todo)):
+                if tel is None:
+                    failed = True
+                else:
+                    dict.__setitem__(self, d, tel)
+        if not any(dict.__contains__(self, d) for d in self._drivers):
+            raise OpenF1Unavailable("OpenF1 is busy (rate limit) – try again in a minute.")
+        self._all = not failed
 
     def __iter__(self):
         self._load_all()
-        return iter([d for d in self._drivers if not dict.__getitem__(self, d).empty])
+        return iter([d for d in self._drivers if dict.__contains__(self, d) and not dict.__getitem__(self, d).empty])
 
     def __len__(self):
         return len(self._drivers)
