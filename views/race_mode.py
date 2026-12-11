@@ -35,6 +35,14 @@ def _voice_bank(payload):
     return bank
 
 
+def _steer_slider() -> int:
+    """Steering sensitivity in %, remembered for the session (key= keeps it between races)."""
+    return st.slider("Steering sensitivity", 50, 150, 100, 10, format="%d%%", key="rm_steer",
+                     help="How quickly the keys turn the wheel and how much lock they give (also scales a "
+                          "gamepad stick). Lower = calmer at speed, higher = sharper. Change it in-game "
+                          "with [ and ].")
+
+
 def free_drive(reason: str):
     """No timing data for this session: drive the real circuit on your own instead."""
     ev = f1_data.event_schedule(year)
@@ -57,10 +65,11 @@ def free_drive(reason: str):
         abs_ = x1.toggle("ABS (no lock-ups)", value=False)
         tc = x2.toggle("Traction control", value=True)
         stab = x3.toggle("Stability assist", value=True)
+        steer = _steer_slider()
         go_free = st.form_submit_button("🏁 Drive the track", type="primary")
     if go_free:
         st.session_state["rm_free"] = (year, rnd, sess_name, name.strip() or "Rookie", team, int(laps_n),
-                                       {"abs": abs_, "tc": tc, "stab": stab})
+                                       {"abs": abs_, "tc": tc, "stab": stab, "steer": steer / 100})
     cfg_f = st.session_state.get("rm_free")
     if not cfg_f or cfg_f[:3] != (year, rnd, sess_name):
         st.stop()
@@ -101,11 +110,12 @@ with st.form("race_setup"):
     abs_ = a1.toggle("ABS (no lock-ups)", value=False)
     tc = a2.toggle("Traction control", value=True)
     stab = a3.toggle("Stability assist", value=True)
+    steer = _steer_slider()
     go = st.form_submit_button("🏁 Build race", type="primary")
 
 if go:
     st.session_state["rm_cfg"] = (year, rnd, sess_name, driver, int(start_lap), int(n_laps), show_ghost,
-                                  {"abs": abs_, "tc": tc, "stab": stab})
+                                  {"abs": abs_, "tc": tc, "stab": stab, "steer": steer / 100})
 
 cfg = st.session_state.get("rm_cfg")
 if not cfg or cfg[:3] != (year, rnd, sess_name):
