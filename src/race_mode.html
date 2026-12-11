@@ -40,6 +40,13 @@
   .bar div { height: 100%; width: 0; }
   #warn { font-size: 11px; font-weight: 900; height: 14px; color: #ffb000; }
   #map { left: 16px; bottom: 16px; }
+  #cut { position: absolute; inset: 0; pointer-events: none; display: none; z-index: 5; }
+  #cut .lb { position: absolute; left: 0; right: 0; height: 10%; background: #000; }
+  #cutT { position: absolute; bottom: 13%; left: 50%; transform: translateX(-50%); text-align: center; color: #fff;
+          font: 900 44px Consolas, monospace; text-shadow: 0 2px 8px #000; }
+  #cutT small { font-size: 22px; margin-left: 2px; }
+  #cutT div { font: 800 14px system-ui, sans-serif; letter-spacing: 2px; text-transform: uppercase; color: #ffd12e; }
+  .cutscene .hud:not(#radio):not(#comm):not(#banner) { opacity: 0; transition: opacity .3s; }
   #tele { right: 16px; bottom: 158px; width: 170px; font-size: 10px; font-family: Consolas, monospace;
           display: flex; gap: 6px; align-items: center; box-sizing: border-box; }
   #tele canvas { flex: none; }
@@ -107,6 +114,7 @@
   <div id="banner" class="hud"></div>
   <div id="radio" class="hud panel"><div class="h" id="radioH">📻 TEAM RADIO</div><div id="radioT"></div><div class="ask" id="radioAsk"></div></div>
   <div id="comm" class="hud"></div>
+  <div id="cut"><div class="lb" style="top:0"></div><div class="lb" style="bottom:0"></div><div id="cutT"></div></div>
   <div id="help" class="hud">↑ throttle · ↓ brake · ←→ steer · B box · Y/N answer radio · 1/2/3 tyres · C camera · T telemetry · [ ] steering · V voices · R reset · P pause · M sound · F fullscreen</div>
   <div id="lights"><div class="light"></div><div class="light"></div><div class="light"></div><div class="light"></div><div class="light"></div></div>
   <div id="overlay"></div>
@@ -202,6 +210,18 @@ const SURF = { ROAD: 1, KERB: 2, GRASS: 3, GRAVEL: 4, WALL: 5 };
 const TM = { on: false };
 const WL = new Float32Array(N).fill(WALL), WR = new Float32Array(N).fill(WALL);   // barrier distance left / right
 const wallAt = (i, side) => (side > 0 ? WL[i] : WR[i]);
+// barrier type: soft (tyres + TecPro, absorbs the hit) on the outside of corners from a little before the
+// turn-in to well past the exit; everywhere else rigid concrete that the car scrapes along
+const SOFT_L = new Uint8Array(N), SOFT_R = new Uint8Array(N), SOFT_DEPTH = 0.9;
+(() => {
+  const step = Math.max(0.5, S[N] / N), back = Math.round(25 / step), fwd = Math.round(90 / step);
+  for (let i = 0; i < N; i++) {
+    if (Math.abs(CURVS[i]) < 0.006) continue;
+    const arr = CURVS[i] > 0 ? SOFT_R : SOFT_L;   // left-hander → outside is on the right
+    for (let k = -back; k <= fwd; k++) arr[(i + k + N) % N] = 1;
+  }
+})();
+const softAt = (i, side) => !!(side > 0 ? SOFT_L : SOFT_R)[i];
 async function inflate(b64) {
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
@@ -433,6 +453,31 @@ const wallMat = new THREE.MeshStandardMaterial({ color: 0x3557a8, roughness: .7,
 ribbon(WALL, WALL, -0.4, 1.05, wallMat); ribbon(-WALL, -WALL, -0.4, 1.05, wallMat);
 const wallTop = new THREE.MeshBasicMaterial({ color: 0xffffff, side: ds });
 ribbon(WALL, WALL, 1.05, 1.25, wallTop); ribbon(-WALL, -WALL, 1.05, 1.25, wallTop);
+// soft barriers (tyre stacks behind a TecPro face) on the outside of corners; the rest is concrete
+(() => {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 32;
+  const g = c.getContext('2d');
+  for (let k = 0; k < 4; k++) { g.fillStyle = k % 2 ? '#f2f2f2' : '#d01818'; g.fillRect(k * 32, 0, 32, 32); }
+  g.fillStyle = 'rgba(0,0,0,.25)'; for (let k = 0; k < 4; k++) g.fillRect(k * 32 + 30, 0, 2, 32);
+  const tex = new THREE.CanvasTexture(c); tex.wrapS = THREE.RepeatWrapping;
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: .9, side: ds });
+  for (const side of [1, -1]) {
+    const arr = side > 0 ? SOFT_L : SOFT_R, o = side * (WALL - SOFT_DEPTH);
+    let i = 0;
+    while (i < N) {
+      if (!arr[i]) { i++; continue; }
+      let j = i; while (j + 1 < N && arr[j + 1]) j++;
+      const pos = [], uv = [], idx = [];
+      for (let k = i; k <= j + 1 && k < N; k++) {
+        const a = W(PX[k] + NX[k] * o, PY[k] + NY[k] * o, PZ[k] - .2), b = W(PX[k] + NX[k] * o, PY[k] + NY[k] * o, PZ[k] + 1.1);
+        pos.push(a.x, a.y, a.z, b.x, b.y, b.z); uv.push(S[k] / 4, 0, S[k] / 4, 1);
+        if (k > i) { const q = 2 * (k - i - 1); idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+      }
+      addGeo(pos, uv, idx, mat);
+      i = j + 1;
+    }
+  }
+})();
 
 (() => {   // kerbs
   const pos = [], col = [];
@@ -698,19 +743,36 @@ const ERA = ERAS.filter((e) => YEAR >= e.from).pop();
 const CAR = { m: ERA.m, P: ERA.P, cda: ERA.cda, cla: ERA.cla, mu: 1.75, a: ERA.a, b: ERA.b, h: 0.32, iz: ERA.iz, bal: 0.44, brake: 42000 };
 CAR.wb = CAR.a + CAR.b;
 const RHO = 1.225, G = 9.81;
+// tyre load sensitivity: a tyre's friction coefficient falls as it's pressed harder, so the outside tyre
+// gains less than the inside one loses when weight rolls across in a corner. tw = track width,
+// rsF = front share of roll stiffness (more at the front = a stable, slightly understeering car)
+Object.assign(CAR, { tw: 1.6, rsF: 0.56, ls: 0.13 });
+CAR.fz0 = (CAR.m * G + 0.5 * RHO * CAR.cla * 55 * 55) / 4;   // reference load per tyre (≈200 km/h)
+function axleGrip(c, Fz, dF) {   // both tyres of an axle carrying Fz in total, dF moved to the outside one
+  const o = Math.min(Fz, Fz / 2 + Math.abs(dF)), i = Fz - o;
+  const mu = (f) => c.mu * Math.pow(Math.max(f, 150) / c.fz0, -c.ls);
+  return mu(o) * o + (i > 0 ? mu(i) * i : 0);
+}
+function carGrip(c, grip, v, ay) {   // whole-car friction force at speed v with lateral acceleration ay
+  const DF = 0.5 * RHO * c.cla * v * v, dF = c.m * Math.abs(ay) * c.h / c.tw;
+  return grip * (axleGrip(c, c.m * G * c.b / c.wb + DF * c.bal, dF * c.rsF) + axleGrip(c, c.m * G * c.a / c.wb + DF * (1 - c.bal), dF * (1 - c.rsF)));
+}
 
 // Quasi-steady "perfect driver" lap: cornering limit from grip + downforce, then forward (power) and
 // backward (braking) passes around the lap. Used to tune the car to the real driver's pace.
 function idealLap(c, grip) {
-  const k = c.mu * grip, v = new Float64Array(N);
-  const aeroK = k * RHO * c.cla / (2 * c.m);
-  for (let i = 0; i < N; i++) {
-    const den = Math.abs(CURVS[i]) - aeroK;
-    v[i] = den > 1e-6 ? Math.min(Math.sqrt(k * G / den), 100) : 100;
+  const v = new Float64Array(N);
+  for (let i = 0; i < N; i++) {   // cornering limit: fastest v the tyres can hold (bisection)
+    const k = Math.abs(CURVS[i]);
+    const holds = (vv) => carGrip(c, grip, vv, vv * vv * k) >= c.m * vv * vv * k;
+    if (holds(100)) { v[i] = 100; continue; }
+    let lo = 3, hi = 100;
+    for (let it = 0; it < 18; it++) { const mid = (lo + hi) / 2; if (holds(mid)) lo = mid; else hi = mid; }
+    v[i] = lo;
   }
   const longGrip = (vv, i) => {
-    const Fz = c.m * G + 0.5 * RHO * c.cla * vv * vv, lat = c.m * vv * vv * Math.abs(CURVS[i]);
-    return Math.sqrt(Math.max((k * Fz) ** 2 - lat * lat, 0));
+    const ay = vv * vv * Math.abs(CURVS[i]), lat = c.m * ay;
+    return Math.sqrt(Math.max(carGrip(c, grip, vv, ay) ** 2 - lat * lat, 0));
   };
   const drag = (vv) => 0.5 * RHO * c.cda * vv * vv + 150;
   for (let pass = 0; pass < 2; pass++) {
@@ -757,7 +819,7 @@ const player = {
   vx: Math.max(0, (st1.s - st0.s) / (DT * 2)), vy: 0, r: 0, axs: 0,
   steer: 0, thr: 0, brk: 0, sUn: st0.s, sLoc: mod(st0.s, LEN), d: st0.d, idx: p0.i, z: p0.z, off: false,
   lockF: false, lockR: false, wspin: false, slip: 0, retired: false, retireReason: '',
-  tyre: { c: meData.compound || 'MEDIUM', wear: Math.min(0.9, (meData.tyreAge || 1) / COMP(meData.compound).life), cold: 0, flat: 0, dirt: 0 },
+  tyre: { c: meData.compound || 'MEDIUM', wear: Math.min(0.9, (meData.tyreAge || 1) / COMP(meData.compound).life), temp: D.startLap === 1 ? 72 : 95, flat: 0, dirt: 0 },
   surf: SURF.ROAD, stuckT: 0, gravelT: -99,
   dmg: { fw: 1, rw: 1, susp: 1, suspSide: 1, fwGone: false, rwGone: false, suspWarned: false },
 };
@@ -804,9 +866,19 @@ function readInput(dt) {
   }
 }
 
+// tyre temperature (°C): best grip in the 85–110 window, slippery when cold, greasy when cooked
+const TYRE_WIN = [85, 110];
+const tempGrip = (T) => Math.max(0.8, T < TYRE_WIN[0] ? 1 - 0.0028 * (TYRE_WIN[0] - T) : T > TYRE_WIN[1] ? 1 - 0.004 * (T - TYRE_WIN[1]) : 1);
 function tyreGrip() {
   const t = player.tyre, w = t.wear;
-  return COMP(t.c).g * (1 - 0.08 * w - (w > 0.7 ? (w - 0.7) * 0.55 : 0)) * (1 - 0.07 * t.cold) * (1 - 0.03 * t.flat);
+  return COMP(t.c).g * (1 - 0.08 * w - (w > 0.7 ? (w - 0.7) * 0.55 : 0)) * tempGrip(t.temp) * (1 - 0.03 * t.flat);
+}
+function tyreHeat(dt, v) {   // heats with cornering/braking load and sliding, cools with airflow
+  const P = player, t = P.tyre;
+  const load = 0.25 + 0.9 * ((P.latF || 0) + (P.latR || 0)) / 2 + 0.6 * Math.min(1, Math.abs(P.gLong || 0) / 4);
+  const heat = 3.3 * load * (v / 60) * (t.c === 'SOFT' ? 1.12 : t.c === 'HARD' ? 0.9 : 1) + 4 * Math.min(P.slip, 1.5)
+             + (P.surf === SURF.GRASS || P.surf === SURF.GRAVEL ? -2 : 0);
+  t.temp = clamp(t.temp + (heat - (t.temp - 25) * (0.005 + 0.00036 * v)) * dt, 20, 135);
 }
 const frontAero = () => player.dmg.fwGone ? 0.3 : 0.6 + 0.4 * player.dmg.fw;
 const rearAero = () => player.dmg.rwGone ? 0.35 : 0.6 + 0.4 * player.dmg.rw;
@@ -824,7 +896,9 @@ function physics(dt) {
   let Fzf = CAR.m * G * CAR.b / CAR.wb + DF * CAR.bal * frontAero() - CAR.m * P.axs * CAR.h / CAR.wb;
   let Fzr = CAR.m * G * CAR.a / CAR.wb + DF * (1 - CAR.bal) * rearAero() + CAR.m * P.axs * CAR.h / CAR.wb;
   Fzf = Math.max(Fzf, 400); Fzr = Math.max(Fzr, 400);
-  const capF = CAR.mu * tg * Fzf, capR = CAR.mu * tg * Fzr;
+  // cornering rolls weight onto the outside tyres; with load sensitivity that costs each axle some grip
+  const dF = CAR.m * Math.abs((P.gLat || 0) * G) * CAR.h / CAR.tw;
+  const capF = tg * axleGrip(CAR, Fzf, dF * CAR.rsF), capR = tg * axleGrip(CAR, Fzr, dF * (1 - CAR.rsF));
   const bias = (1 - P.dmg.susp) * 0.25 * P.dmg.suspSide;
   const delta = clamp(P.steer + bias, -1, 1) * maxSteer(Math.abs(vx));
 
@@ -920,7 +994,7 @@ function physics(dt) {
   P.slip = Math.max(0, Math.max(Math.abs(aF), Math.abs(aR)) - 0.09) * 8 + (P.lockF || P.lockR ? 1 : 0) + (P.wspin ? 0.7 : 0);
   const dist = Math.abs(vx) * dt;
   P.tyre.wear = Math.min(1, P.tyre.wear + dist / (COMP(P.tyre.c).life * LEN) * (1 + 2.5 * Math.min(P.slip, 2)));
-  P.tyre.cold = Math.max(0, P.tyre.cold - dist / 2500);
+  tyreHeat(dt, spd);
   if (P.lockF && vx > 15) P.tyre.flat = Math.min(1, P.tyre.flat + dt * 0.35);
   integrate(dt);
 }
@@ -964,24 +1038,44 @@ function setWorldVel(wx, wy) {
 }
 
 // ===================================================================== collisions & damage
+// Barriers: the car is a rigid 5.4 × 2 m box. Whichever corner touches the barrier first takes the impulse
+// (restitution + friction), so a glancing blow scrubs speed and spins the car about that corner, a head-on
+// one stops it dead. Concrete is hard and slippery (short, violent hit, you scrape along it); tyre/TecPro
+// barriers are soft and grabby (the car digs in, lower g, little bounce).
+const CAR_HL = 2.7, CAR_HW = 1.0;
+const BARRIER = { concrete: { e: 0.22, mu: 0.32, crush: 0.035 }, soft: { e: 0.08, mu: 0.75, crush: 0.13 } };
 function wallCheck() {
   const P = player;
-  const side = Math.sign(P.d) || 1, wl = Math.min(wallAt(P.idx, side), wallAt((P.idx + 1) % N, side));
-  if (pit.active || Math.abs(P.d) <= wl - 1.1) return;
-  const p = trackAt(P.sLoc), lim = side * (wl - 1.15);
-  P.x = p.x + p.nx * lim; P.y = p.y + p.ny * lim;
-  const nwx = -side * p.nx, nwy = -side * p.ny;            // points back onto the track
+  if (pit.active) return;
+  const p = trackAt(P.sLoc), ch = Math.cos(P.h), sh = Math.sin(P.h);
+  let best = null;
+  for (const lx of [CAR_HL, -CAR_HL]) for (const ly of [CAR_HW, -CAR_HW]) {
+    const ox = ch * lx - sh * ly, oy = sh * lx + ch * ly, dc = P.d + ox * p.nx + oy * p.ny, side = Math.sign(dc) || 1;
+    const soft = softAt(P.idx, side), wl = Math.min(wallAt(P.idx, side), wallAt((P.idx + 1) % N, side));
+    const pen = Math.abs(dc) - (soft && !TM.on ? wl - SOFT_DEPTH : wl) + 0.05;
+    if (pen > 0 && (!best || pen > best.pen)) best = { ox, oy, lx, ly, side, soft, pen };
+  }
+  if (!best) return;
+  const { ox, oy, side, soft, pen } = best, B = soft ? BARRIER.soft : BARRIER.concrete;
+  const nx = -side * p.nx, ny = -side * p.ny, tx = -ny, ty = nx;   // n: back onto the track
+  P.x += nx * pen; P.y += ny * pen;
   let [wx, wy] = worldVel();
-  const vn = wx * nwx + wy * nwy;
-  if (vn >= 0) return;
-  const imp = -vn;
-  wx -= nwx * vn * 1.35; wy -= nwy * vn * 1.35;
-  const fr = imp > 4 ? 0.8 : 0.97; wx *= fr; wy *= fr;
+  const cvx = wx - P.r * oy, cvy = wy + P.r * ox;   // velocity of the touching corner
+  const vn = cvx * nx + cvy * ny;
+  if (vn >= -0.05) return;
+  const vt = cvx * tx + cvy * ty;
+  const rn = ox * ny - oy * nx, rt = ox * ty - oy * tx, m = CAR.m, I = CAR.iz;
+  const jn = -(1 + B.e) * vn / (1 / m + rn * rn / I);
+  const jt = clamp(-vt / (1 / m + rt * rt / I), -B.mu * jn, B.mu * jn);
+  wx += (jn * nx + jt * tx) / m; wy += (jn * ny + jt * ty) / m;
+  P.r += (rn * jn + rt * jt) / I;
   setWorldVel(wx, wy);
-  if (imp > 6) {
-    const facing = Math.cos(P.h) * nwx + Math.sin(P.h) * nwy;   // <0: nose into the wall
-    hit(facing < -0.45 ? 'front' : facing > 0.45 ? 'rear' : 'side', imp, 'wall');
-    P.r += (Math.random() - .5) * imp * 0.06;
+  const dv = Math.hypot(jn, jt) / m, gF = dv / (B.crush * G);   // speed lost in the hit, and the peak g
+  sparks(P.x + ox, P.y + oy, Math.min(1, -vn / 8 + Math.abs(vt) / 60), soft);
+  if (-vn > 1.5) {
+    const facing = -(ch * nx + sh * ny);   // 1 = nose straight into the barrier
+    const part = best.lx > 0 ? (facing > 0.5 ? 'front' : 'side') : (facing < -0.5 ? 'rear' : 'side');
+    hit(part, -vn, gF, soft ? 'soft' : 'wall', Math.sign(best.ly));
   }
 }
 function collideGhosts() {
@@ -1009,7 +1103,9 @@ function collideGhosts() {
       const imp = -rel;
       if (imp > 3 && simT - (g.hitT || -9) > 0.6) {   // one damaging hit per car per 0.6 s
         g.hitT = simT;
-        hit(best.ia === 2 ? 'front' : best.ia === 0 ? 'rear' : 'side', imp * 0.8, g.code);
+        const wheelSide = Math.sign(-sh * nx + ch * ny) || 1;   // which side of my car took it
+        hit(best.ia === 2 ? 'front' : best.ia === 0 ? 'rear' : 'side', imp * 0.55, imp * 0.6 / (0.08 * G), g.code, -wheelSide);
+        sparks(P.x - nx * 1, P.y - ny * 1, Math.min(1, imp / 12), false);
         P.r += (ch * ny - sh * nx) * imp * 0.06;
       }
     }
@@ -1017,18 +1113,26 @@ function collideGhosts() {
   }
 }
 const debris = [];
-function hit(part, imp, what) {
-  const d = player.dmg;
-  if (part === 'front') { d.fw = Math.max(0, d.fw - imp / 16); d.susp -= imp / 110; }
-  else if (part === 'rear') { d.rw = Math.max(0, d.rw - imp / 18); d.susp -= imp / 120; }
-  else { d.susp -= imp / 60; d.suspSide = Math.random() < .5 ? -1 : 1; }
-  if (imp > 42) d.susp = 0;
-  thud(Math.min(1, imp / 30));
-  shake = Math.max(shake, Math.min(1, imp / 25));
-  if (what === 'wall') {
-    if (imp > 14) { banner('💥 CRASH', '#E10600', 1100); say(pick([`${ME} is into the wall!`, `Big impact for ${ME}!`, `Oh, that's a heavy one for ${ME}!`]), 'comm', 3); }
-    else { banner('Wall!', '#E10600', 700); if (imp > 9) say(pick([`${ME} clips the barrier.`, `${ME} kisses the wall there.`]), 'comm', 1); }
-  } else if (imp > 5) {
+// imp = closing speed at the contact point (m/s), gF = peak deceleration, wheelSide = +1 left / -1 right
+function hit(part, imp, gF, what, wheelSide) {
+  const d = player.dmg, wall = what === 'wall' || what === 'soft';
+  if (simT - (hit.t || -9) < 0.25 && imp < (hit.imp || 0) * 1.3) return;   // one impact, not every frame of it
+  hit.t = simT; hit.imp = imp;
+  if (what === 'soft') imp *= 0.6;   // tyre/TecPro barriers spread the hit out: less damage
+  if (part === 'front') { d.fw = Math.max(0, d.fw - imp / 10); d.susp -= imp / 80; }
+  else if (part === 'rear') { d.rw = Math.max(0, d.rw - imp / 12); d.susp -= imp / 90; }
+  else { d.susp -= Math.max(0, imp - 2) / 28; d.suspSide = wheelSide || (Math.random() < .5 ? -1 : 1); }   // a wheel took it
+  player.lastG = gF;
+  if (gF > 40) d.susp = 0;   // the survival cell holds, the car doesn't
+  thud(Math.min(1, imp / 18));
+  shake = Math.max(shake, Math.min(1, gF / 30));
+  if (imp > 3) debrisBurst(Math.min(1, imp / 14));
+  if (wall) {
+    const gTxt = gF >= 3 ? ` · ${Math.round(gF)} g` : '';
+    if (gF > 18) { banner('💥 CRASH' + gTxt, '#E10600', 1600); say(pick([`${ME} is into the ${what === 'soft' ? 'tyres' : 'wall'}!`, `Big impact for ${ME}!`, `Oh, that's a heavy one for ${ME}!`]), 'comm', 3);
+      if (gF > 25 && d.susp > 0) setTimeout(() => say(`Are you OK? That was ${Math.round(gF)} g.`, 'radio', 3), 1800); }
+    else if (imp > 3) { banner((what === 'soft' ? 'Barrier!' : 'Wall!') + gTxt, '#E10600', 800); if (imp > 6) say(pick([`${ME} clips the barrier.`, `${ME} kisses the wall there.`]), 'comm', 1); }
+  } else if (imp > 3) {
     banner('Contact!', '#ffb000', 800);
     say(pick([`Contact between ${ME} and ${byCode[what]?.short || what}!`, `They touch! ${ME} and ${byCode[what]?.short || what}.`]), 'comm', 2);
   }
@@ -1045,7 +1149,61 @@ function detachWing(key) {
   debris.push({ obj: part, vel: new THREE.Vector3(wx * .7 + (Math.random() - .5) * 6, 3 + Math.random() * 3, -wy * .7 + (Math.random() - .5) * 6),
                 spin: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8), rest: false });
 }
+// sparks (scraping the floor/plank on concrete) and carbon-fibre shards (impacts): small particle pools
+const FX = (() => {
+  const n = 260, pos = new Float32Array(n * 3).fill(-9999);
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffb347, size: 0.18, transparent: true,
+    blending: THREE.AdditiveBlending, depthWrite: false }));
+  pts.frustumCulled = false; scene.add(pts);
+  const nb = 70, bits = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 0.04, 0.12), new THREE.MeshStandardMaterial({ color: 0x151515, roughness: .5 }), nb);
+  bits.frustumCulled = false; scene.add(bits);
+  return { n, pos, geo, sp: Array.from({ length: n }, () => ({ life: 0, v: new THREE.Vector3(), p: new THREE.Vector3() })), k: 0,
+           nb, bits, bt: Array.from({ length: nb }, () => ({ life: 0, v: new THREE.Vector3(), p: new THREE.Vector3(), rot: 0, w: 0 })), kb: 0 };
+})();
+function sparks(x, y, amt, soft) {
+  if (soft || amt < 0.05) return;   // tyre walls don't spark
+  const [wx, wy] = worldVel(), base = W(x, y, player.z + 0.1), vel = W(wx, wy, 0);
+  const count = Math.round(2 + amt * 14);
+  for (let k = 0; k < count; k++) {
+    const s = FX.sp[FX.k = (FX.k + 1) % FX.n];
+    s.life = 0.25 + Math.random() * 0.35; s.p.copy(base);
+    s.v.copy(vel).multiplyScalar(0.6 + Math.random() * 0.3).add(new THREE.Vector3((Math.random() - .5) * 6, 1 + Math.random() * 3, (Math.random() - .5) * 6));
+  }
+}
+function debrisBurst(amt) {
+  const P = player, [wx, wy] = worldVel(), base = W(P.x, P.y, P.z + 0.4), vel = W(wx, wy, 0);
+  const count = Math.round(4 + amt * 22);
+  for (let k = 0; k < count; k++) {
+    const b = FX.bt[FX.kb = (FX.kb + 1) % FX.nb];
+    b.life = 25; b.p.copy(base).add(new THREE.Vector3((Math.random() - .5) * 3, Math.random(), (Math.random() - .5) * 3));
+    b.v.copy(vel).multiplyScalar(0.5 + Math.random() * 0.4).add(new THREE.Vector3((Math.random() - .5) * 9, 2 + Math.random() * 5, (Math.random() - .5) * 9));
+    b.w = (Math.random() - .5) * 30; b.rot = Math.random() * 6;
+  }
+}
+const _fxM = new THREE.Matrix4(), _fxQ = new THREE.Quaternion(), _fxS = new THREE.Vector3(1, 1, 1), _fxE = new THREE.Euler(), _fxHide = new THREE.Vector3(0, -9999, 0);
+function updateFX(dt) {
+  for (let i = 0; i < FX.n; i++) {
+    const s = FX.sp[i];
+    if (s.life > 0) { s.life -= dt; s.v.y -= G * dt; s.p.addScaledVector(s.v, dt); }
+    if (s.life > 0) FX.pos.set([s.p.x, s.p.y, s.p.z], i * 3); else FX.pos[i * 3 + 1] = -9999;
+  }
+  FX.geo.attributes.position.needsUpdate = true;
+  for (let i = 0; i < FX.nb; i++) {
+    const b = FX.bt[i];
+    if (b.life > 0) {
+      b.life -= dt; b.v.y -= G * dt; b.p.addScaledVector(b.v, dt); b.rot += b.w * dt;
+      const gy = player.z + 0.03;   // bits settle on the road (close enough near the car)
+      if (b.p.y < gy) { b.p.y = gy; b.v.multiplyScalar(0.35); b.v.y = Math.abs(b.v.y) * 0.3; b.w *= 0.5; }
+      _fxQ.setFromEuler(_fxE.set(b.rot, b.rot * 0.7, 0));
+    }
+    _fxM.compose(b.life > 0 ? b.p : _fxHide, _fxQ, _fxS.setScalar(b.life > 0 ? 1 : 0));
+    FX.bits.setMatrixAt(i, _fxM);
+  }
+  FX.bits.instanceMatrix.needsUpdate = true;
+}
 function updateDebris(dt) {
+  updateFX(dt);
   for (const db of debris) {
     if (db.rest) continue;
     db.vel.y -= G * dt;
@@ -1177,7 +1335,7 @@ function pitStep(dt) {
 }
 function service() {
   const P = player, c = pit.choice || suggestCompound();
-  P.tyre = { c, wear: 0, cold: 1, flat: 0, dirt: 0 };
+  P.tyre = { c, wear: 0, temp: 62, flat: 0, dirt: 0 };   // out of the blankets, below the window
   setBand(P.mesh, c);
   const car = P.mesh.userData;
   if (pit.fwFix) { if (car.fw.parent !== P.mesh) { car.fw = car.fwProto.clone(); P.mesh.add(car.fw); } P.dmg.fw = 1; P.dmg.fwGone = false; P.dmg.fwWarn = false; }
@@ -1185,6 +1343,129 @@ function service() {
   pit.stops++; pit.lastStop = pit.stopTime;
   const pitLine = `${ME} pits${pit.fwFix ? ' for a new front wing and' : ' for'} ${COMP(c).name} tyres.`;
   say(`${pitLine} ${pit.stopTime.toFixed(1)} seconds.`, 'comm', 2, pitLine);
+}
+// ===================================================================== pit-stop cutscene
+// Cinematic camera, letterbox and a crew in team kit: jacks up, wheel guns, old tyres off, new ones on,
+// a new nose / rear wing when they're damaged, then arms up and the car is released.
+const CREW = new THREE.Group(); CREW.visible = false; scene.add(CREW);
+const cut = { built: false, on: false, crew: [], tyres: [], wings: [] };
+const crewMat = {
+  suit: new THREE.MeshStandardMaterial({ color: meData.color || '#3671C6', roughness: .7 }),
+  dark: new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: .85 }),
+  white: new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: .4 }),
+  visor: new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: .1, metalness: .6 }),
+};
+const cbox = (w, h, d, m) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+function crewman(x, z, dx, dz, crouch = 0) {   // car-local position, facing (dx, dz)
+  const p = new THREE.Group(), legH = 0.82 - crouch * 0.38;
+  const legs = cbox(0.32, legH, 0.3, crewMat.dark); legs.position.y = legH / 2; p.add(legs);
+  const torso = cbox(0.42, 0.62, 0.32, crewMat.suit); torso.position.set(crouch * 0.12, legH + 0.31, 0); torso.rotation.z = -crouch * 0.55; p.add(torso);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), crewMat.white); head.position.set(crouch * 0.3, legH + 0.76 - crouch * 0.05, 0); p.add(head);
+  const vz = cbox(0.06, 0.08, 0.2, crewMat.visor); vz.position.set(head.position.x + 0.13, head.position.y, 0); p.add(vz);
+  const arms = new THREE.Group(); arms.position.set(crouch * 0.2, legH + 0.52, 0);
+  for (const s of [-1, 1]) { const a = cbox(0.5, 0.1, 0.1, crewMat.suit); a.position.set(0.25, 0, s * 0.24); arms.add(a); }
+  p.add(arms); p.userData.arms = arms; p.userData.rest = crouch ? -0.15 : -0.75;   // hands down, gunners forward
+  arms.rotation.z = p.userData.rest;
+  p.position.set(x, 0, z); p.rotation.y = Math.atan2(-dz, dx);
+  CREW.add(p); cut.crew.push(p); return p;
+}
+function tyreProp(comp) {
+  const t = new THREE.Group();
+  const c = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.38, 18), crewMat.dark); c.rotation.x = Math.PI / 2; t.add(c);
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.025, 6, 24), new THREE.MeshBasicMaterial({ color: COMP(comp).col }));
+  t.add(band); CREW.add(t); return t;
+}
+function buildCrew() {
+  const m = player.mesh, car = m.userData;
+  CREW.clear(); cut.crew = []; cut.tyres = []; cut.wings = [];
+  m.updateMatrixWorld(true);
+  // wheel centres in car-local space (each car model has its own)
+  const def = [[1.75, 0.34, -0.86], [1.75, 0.34, 0.86], [-1.6, 0.37, -0.86], [-1.6, 0.37, 0.86]];
+  const wp = (car.wheels.length === 4 ? car.wheels.map((w) => m.worldToLocal(w.getWorldPosition(new THREE.Vector3()))) : def.map((a) => new THREE.Vector3(...a)));
+  const oldC = player.tyre.c, newC = pit.choice || suggestCompound();
+  wp.forEach((w, i) => {
+    const s = Math.sign(w.z) || 1;
+    crewman(w.x, w.z + s * 0.8, 0, -s, 1);                        // wheel gun
+    const off = crewman(w.x - 0.75, w.z + s * 1.35, 0.5, -s);    // takes the old tyre
+    const on = crewman(w.x + 0.75, w.z + s * 1.35, -0.5, -s);    // brings the new one
+    cut.tyres.push({ wheel: car.wheels[i], at: w.clone(), old: tyreProp(oldC), neu: tyreProp(newC),
+                     offHand: new THREE.Vector3(w.x - 0.95, 0.95, w.z + s * 1.7), onHand: new THREE.Vector3(w.x + 0.95, 0.95, w.z + s * 1.7) });
+  });
+  const fx = car.fw && car.fw.parent === m ? car.fw.position.x : 3.05, rx = car.rw && car.rw.parent === m ? car.rw.position.x : -2.25;
+  crewman(fx + 1.6, 0, -1, 0); crewman(rx - 1.5, 0, 1, 0);       // front & rear jack
+  const jf = cbox(1.3, 0.08, 0.1, crewMat.dark); jf.position.set(fx + 0.9, 0.3, 0); CREW.add(jf);
+  const jr = cbox(1.3, 0.08, 0.1, crewMat.dark); jr.position.set(rx - 0.8, 0.3, 0); CREW.add(jr);
+  for (const [fix, key, x0, dir] of [[pit.fwFix, 'fw', fx, 1], [pit.rwFix, 'rw', rx, -1]]) {
+    if (!fix) continue;
+    crewman(x0 + dir * 0.9, -1.35, -dir * 0.3, 1); crewman(x0 + dir * 0.9, 1.35, -dir * 0.3, -1);
+    const prop = cbox(0.5, 0.08, 1.9, crewMat.suit);
+    cut.wings.push({ key, prop, from: new THREE.Vector3(x0 + dir * 2.6, 0.9, 0), to: new THREE.Vector3(x0, key === 'fw' ? 0.16 : 0.98, 0) });
+    CREW.add(prop);
+  }
+  // chief mechanic with the release sign, in front on the fast-lane side
+  // chief mechanic in front of the car, garage side, holding the release sign
+  const chief = crewman(fx + 3.0, -PIT_SIDE * 1.1, -1, 0.4 * PIT_SIDE);
+  const pole = cbox(0.03, 0.9, 0.03, crewMat.dark); pole.position.set(0.5, 1.45, 0); chief.add(pole);
+  cut.sign = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.02, 16), new THREE.MeshBasicMaterial({ color: 0xE10600 }));
+  cut.sign.rotation.z = Math.PI / 2; cut.sign.position.set(0.5, 1.95, 0); chief.add(cut.sign);
+  cut.newC = newC; cut.built = true; CREW.visible = true;
+}
+function endCut() {
+  const car = player.mesh.userData;
+  for (const t of cut.tyres) if (t.wheel) t.wheel.visible = true;
+  for (const k of ['fw', 'rw']) if (car[k]) car[k].visible = true;
+  CREW.visible = false; CREW.clear(); cut.built = false; setCut(false);
+}
+function setCut(on) {
+  if (cut.on === on) return;
+  cut.on = on; $('wrap').classList.toggle('cutscene', on); $('cut').style.display = on ? 'block' : 'none';
+}
+const lerpV = (a, b, k) => a.clone().lerp(b, clamp(k, 0, 1));
+function pitCut() {   // called after the car has been placed each frame
+  const m = player.mesh, car = m.userData;
+  const show = pit.active && pit.p > BOX_P - 70 && !(pit.phase === 'out' && pit.p > BOX_P + 35);
+  if (!show) { if (cut.built) endCut(); return; }
+  if (!cut.built) buildCrew();
+  setCut(pit.p > BOX_P - 30 && !(pit.phase === 'out' && pit.p > BOX_P + 22));
+  CREW.position.copy(m.position); CREW.rotation.set(0, m.rotation.y, 0);
+  const ST = pit.stopTime || 2.5, T = pit.phase === 'stop' ? pit.timer : pit.phase === 'out' ? 999 : -1;
+  const lift = T < 0 || T > 900 ? 0 : smooth01(T / 0.25) * (1 - smooth01((T - (ST - 0.3)) / 0.2));
+  m.position.y += 0.09 * lift;
+  CREW.position.y = m.position.y - 0.09 * lift;
+  // tyres: off 0.3–0.7 s, on 0.8–1.3 s, guns done by 1.4 s
+  for (const t of cut.tyres) {
+    const offK = (T - 0.3) / 0.4, onK = (T - 0.8) / 0.5;
+    t.old.visible = T >= 0.3; t.old.position.copy(T > 900 ? t.offHand : lerpV(t.at, t.offHand, smooth01(offK)));
+    t.neu.visible = T < 1.35; t.neu.position.copy(lerpV(t.onHand, t.at, smooth01(onK)));
+    if (t.wheel) t.wheel.visible = !(T >= 0.3 && T < 1.35);
+  }
+  if (T >= 0.8 && T < 900) setBand(m, cut.newC);
+  for (const w of cut.wings) {   // old part off early, new one carried in, fitted by the end
+    const part = car[w.key], attached = part && part.parent === m;
+    if (attached) part.visible = !(T >= 0.5 && T < ST - 0.4);
+    const k = (T - (ST - 3.4)) / 2.6;
+    w.prop.visible = T >= 0 && T < ST - 0.4 || (T >= ST - 0.4 && T < 900 && !attached);
+    w.prop.position.copy(lerpV(w.from, w.to, smooth01(k)));
+  }
+  // release: arms up, sign goes green
+  const go = T >= ST - 0.15;
+  for (const p of cut.crew) p.userData.arms.rotation.z = go ? 1.3 : p.userData.rest + (T >= 0 && T < 1.4 ? Math.sin(T * 30) * 0.08 : 0);
+  if (cut.sign) cut.sign.material.color.set(go ? 0x22c55e : 0xE10600);
+  if (cut.on) {
+    const parts = [COMP(cut.newC).name + 's'].concat(pit.fwFix ? ['front wing'] : [], pit.rwFix ? ['rear wing'] : []);
+    $('cutT').innerHTML = pit.phase === 'stop' ? `${pit.timer.toFixed(1)}<small>s</small><div>${parts.join(' · ')}</div>`
+      : pit.phase === 'out' ? `<span style="color:#3ddc84">${pit.lastStop.toFixed(1)}<small>s</small></span><div>GO GO GO</div>` : `<div>BOX · BOX</div>`;
+  }
+}
+function cutCamera() {   // slow orbit from the front quarter round to the side, on the fast-lane side
+  const m = player.mesh, ST = pit.stopTime || 2.5;
+  const k = pit.phase === 'stop' ? clamp(pit.timer / ST, 0, 1) : pit.phase === 'out' ? 1 : 0;
+  const a = 0.55 + 0.85 * smooth01(k), r = 9.5;
+  const local = new THREE.Vector3(r * Math.cos(a), 3.6 - 0.8 * k, PIT_SIDE * r * Math.sin(a));
+  camPos.copy(local.applyAxisAngle(new THREE.Vector3(0, 1, 0), m.rotation.y).add(m.position));
+  camLook.copy(m.position).add(new THREE.Vector3(0, 0.3, 0));
+  camera.fov = 46;
+  camera.position.copy(camPos); camera.lookAt(camLook); camera.updateProjectionMatrix();
 }
 function endPit() {
   pit.active = false; pit.req = false; pit.choice = null;
@@ -1635,7 +1916,7 @@ function drawHUD() {
             : `<div style="color:#9aa0aa">Real ${D.player} L${raceLap} <b>${fmt(meData.realLaps[raceLap])}</b></div>`);
   const t = player.tyre, d = player.dmg;
   $('car').innerHTML =
-    `<div>${tyreBadge(t.c)} <b>${Math.round((1 - t.wear) * 100)}%</b>${t.flat > .3 ? ' · flat-spot' : ''}${t.cold > .2 ? ' · cold' : ''}</div>` +
+    `<div>${tyreBadge(t.c)} <b>${Math.round((1 - t.wear) * 100)}%</b>${t.flat > .3 ? ' · flat-spot' : ''} · <b style="color:${t.temp < TYRE_WIN[0] - 5 ? '#4aa8ff' : t.temp > TYRE_WIN[1] ? '#ff5a3c' : '#3ddc84'}">${Math.round(t.temp)}°C</b></div>` +
     `<div>Front wing ${d.fwGone ? '<b style="color:#E10600">GONE</b>' : dmgBar(d.fw)}</div>` +
     `<div>Rear wing ${d.rwGone ? '<b style="color:#E10600">GONE</b>' : dmgBar(d.rw)}</div>` +
     `<div>Suspension ${dmgBar(d.susp)}</div>` +
@@ -1928,12 +2209,14 @@ function placePlayer(dt) {
   m.position.copy(W(player.x, player.y, player.z + sink));
   m.rotation.set(0, player.h, pitch * Math.cos(player.h - Math.atan2(pr.ty, pr.tx)));
   for (const w of m.userData.wheels) spinWheel(w, (player.lockF ? 0 : player.vx) * dt / 0.36);
+  pitCut();
 }
 const CAMS = ['Chase', 'Cockpit', 'TV'];
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let camH = player.h;
 function updateCamera(dt) {
   camH += wrapA(player.h - camH) * (1 - Math.exp(-dt * 5));
+  if (cut.on) { cutCamera(); return; }
   const fwd = new THREE.Vector3(Math.cos(camH), 0, -Math.sin(camH));
   const base = player.mesh.position.clone();
   if (camMode === 0) {
