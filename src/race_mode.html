@@ -788,6 +788,10 @@ function readInput(dt) {
     if (lt > .05) { brk = lt; player.brkAnalog = true; }
   }
   if (!(gp && gp.buttons[6] && gp.buttons[6].value > .05)) player.brkAnalog = false;
+  // gamepad Y / triangle = box this lap
+  const boxBtn = !!(gp && gp.buttons[3] && gp.buttons[3].pressed);
+  if (boxBtn && !readInput.boxBtn && racing && !finished && !pit.req) requestBox();
+  readInput.boxBtn = boxBtn;
   player.thr += (thr - player.thr) * Math.min(1, dt * 9);
   player.brk += (brk - player.brk) * Math.min(1, dt * 12);
   if (analog) player.steer += (steerT - player.steer) * Math.min(1, dt * 12);
@@ -1109,8 +1113,34 @@ function setChoice(c) {
   if (pit.req || pit.active) say(`Copy, ${COMP(c).name}s.`, 'radio', 2);
   else banner(`Next tyres: ${COMP(c).name}`, COMP(c).col, 900);
 }
+// circuit models: drive the model's real pit lane – the first paved strip beyond the pit wall on the pit side
+function pitLaneProfile() {
+  if (pit.prof !== undefined) return pit.prof;
+  if (!TM.on) return null;
+  const n = Math.ceil(PIT_LEN / 5) + 1, d = new Float32Array(n).fill(NaN), paved = (c) => c === SURF.ROAD || c === SURF.KERB;
+  for (let k = 0; k < n; k++) {
+    const q = trackAt(PIT_IN_S + k * 5);
+    let gap = false, a = null;
+    for (let o = HALF + 1; o <= 60; o++) {
+      if (paved(surfCls(q.x + q.nx * o * PIT_SIDE, q.y + q.ny * o * PIT_SIDE))) { if (gap && a === null) a = o; }
+      else { if (a !== null && o - a >= 4) { d[k] = PIT_SIDE * (a + o - 1) / 2; break; } a = null; gap = true; }
+    }
+  }
+  const ok = [...d.keys()].filter((k) => d[k] === d[k]);
+  if (ok.length < n * 0.3) return (pit.prof = null);
+  for (let k = 0; k < n; k++) {   // fill the gaps by interpolation, then smooth
+    if (d[k] === d[k]) continue;
+    const lo = ok.filter((j) => j < k).pop(), hi = ok.find((j) => j > k);
+    d[k] = lo == null ? d[hi] : hi == null ? d[lo] : d[lo] + (d[hi] - d[lo]) * (k - lo) / (hi - lo);
+  }
+  const sm = new Float32Array(n);
+  for (let k = 0; k < n; k++) { let s = 0, c = 0; for (let j = Math.max(0, k - 4); j <= Math.min(n - 1, k + 4); j++) { s += d[j]; c++; } sm[k] = s / c; }
+  return (pit.prof = sm);
+}
+const pitLane = (p) => { const pr = pitLaneProfile(); return pr ? pr[clamp(Math.round(p / 5), 0, pr.length - 1)] : LANE; };
 function startPit() {
   pit.active = true; pit.phase = 'in'; pit.p = 0; pit.v = Math.max(8, player.vx); pit.entryD = player.d;
+  pit.entryLen = clamp(Math.abs(pitLane(70) - player.d) * 4, 70, 200);   // wider swing into a far-off lane
   pit.fwFix = player.dmg.fw < 0.85; pit.rwFix = player.dmg.rw < 0.85;
   banner('PIT LANE', '#333333', 1200);
 }
@@ -1135,9 +1165,10 @@ function pitStep(dt) {
   if (pit.phase === 'out' && pit.p >= PIT_LEN) { endPit(); return; }
   const s = PIT_IN_S + pit.p;
   let dl;
-  if (pit.p < 70) dl = pit.entryD + (LANE - pit.entryD) * smooth01(pit.p / 70);
-  else if (pit.p > PIT_LEN - 90) dl = LANE + (LANE * 0.35 - LANE) * smooth01((pit.p - (PIT_LEN - 90)) / 90);
-  else dl = LANE;
+  const lane = pitLane(pit.p), eL = pit.entryLen || 70;
+  if (pit.p < eL) dl = pit.entryD + (lane - pit.entryD) * smooth01(pit.p / eL);
+  else if (pit.p > PIT_LEN - 90) dl = lane + (LANE * 0.35 - lane) * smooth01((pit.p - (PIT_LEN - 90)) / 90);
+  else dl = lane;
   const q = trackAt(s), q2 = trackAt(s + 3);
   P.x = q.x + q.nx * dl; P.y = q.y + q.ny * dl;
   P.h = Math.atan2((q2.y + q2.ny * dl) - P.y, (q2.x + q2.nx * dl) - P.x);
@@ -1608,7 +1639,7 @@ function drawHUD() {
     `<div>Front wing ${d.fwGone ? '<b style="color:#E10600">GONE</b>' : dmgBar(d.fw)}</div>` +
     `<div>Rear wing ${d.rwGone ? '<b style="color:#E10600">GONE</b>' : dmgBar(d.rw)}</div>` +
     `<div>Suspension ${dmgBar(d.susp)}</div>` +
-    (pit.req && !pit.active ? `<div style="color:#ffd12e"><b>BOX THIS LAP</b> · ${COMP(pit.choice).name}</div>` : '') +
+    (pit.req && !pit.active ? `<div style="color:#ffd12e"><b>BOX THIS LAP</b> · ${COMP(pit.choice).name} · pit entry in ${Math.round(mod(PIT_IN_S - player.sLoc, LEN))} m</div>` : '') +
     (pit.active ? `<div style="color:#ffd12e"><b>${pit.phase === 'stop' ? 'PIT STOP ' + pit.timer.toFixed(1) + 's' : 'PIT LIMITER 80'}</b></div>` : '');
 }
 function drawSpeed() {
@@ -1781,7 +1812,7 @@ overlay(`
   ${Object.keys(TEAM_TEMPLATES).length || TM.on ? `<p style="font-size:11px;color:#7d838e">${[Object.keys(TEAM_TEMPLATES).length ? '2026 car models' : '', TM.on ? `${D.trackName || 'Silverstone'} circuit model (2024 layout)` : ''].filter(Boolean).join(' and ')} by Dave Love (Sketchfab), CC BY 4.0 – simplified for the game. Full credits in CREDITS.md.</p>` : ''}
   <div class="keys">
     <span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd><kbd>→</kbd></span><span>Throttle · brake (hold when stopped to reverse) · steer (or WASD)</span>
-    <span><kbd>B</kbd> · <kbd>Y</kbd>/<kbd>N</kbd></span><span>Box this lap · answer your engineer</span>
+    <span><kbd>B</kbd> · <kbd>Y</kbd>/<kbd>N</kbd></span><span>Box this lap (N cancels; gamepad Y / △) · answer your engineer</span>
     <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span><span>Tyres for the next stop: soft / medium / hard</span>
     <span><kbd>C</kbd> <kbd>V</kbd> <kbd>M</kbd></span><span>Camera · voices on/off · engine sound</span>
     <span><kbd>R</kbd> <kbd>P</kbd> <kbd>F</kbd></span><span>Reset car · pause · fullscreen</span>
@@ -1947,9 +1978,10 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyV') { VOX.on = !VOX.on; if (!VOX.on && VOX.synth) { VOX.synth.cancel(); VOX.q.length = 0; VOX.busy = false; } banner(VOX.on ? 'Voices on' : 'Voices off', '#333333', 700); }
   if (e.code === 'KeyF') { const w = $('wrap'); (document.fullscreenElement ? document.exitFullscreen() : w.requestFullscreen?.())?.catch?.(() => {}); }
   if (racing && !finished) {
-    if (e.code === 'KeyB') { if (pit.req) { pit.req = false; say('Copy, staying out.', 'radio', 2); } else requestBox(); }
+    // B always means "box" (pressing it again doesn't cancel); N cancels
+    if (e.code === 'KeyB') { if (pit.req) banner('BOXING THIS LAP · N to cancel', '#333333', 1200); else requestBox(); }
     if (e.code === 'KeyY' && pit.ask) requestBox();
-    if (e.code === 'KeyN' && pit.ask) { pit.ask = null; $('radioAsk').textContent = ''; say(pick(['Copy, stay out.', 'Understood, staying out.']), 'radio', 2); }
+    if (e.code === 'KeyN' && (pit.ask || (pit.req && !pit.active))) { pit.ask = null; pit.req = false; $('radioAsk').textContent = ''; say(pick(['Copy, stay out.', 'Understood, staying out.']), 'radio', 2); }
     if (e.code === 'Digit1') setChoice('SOFT');
     if (e.code === 'Digit2') setChoice('MEDIUM');
     if (e.code === 'Digit3') setChoice('HARD');
@@ -1979,7 +2011,8 @@ function step(dt) {   // one simulation tick
       const sub = Math.min(16, Math.ceil(dt / 0.004));
       for (let k = 0; k < sub; k++) physics(dt / sub);
       collideGhosts();
-      if (pit.req && !player.retired && prevS < PIT_IN_S && player.sLoc >= PIT_IN_S && player.sLoc - prevS < 60) startPit();
+      // into the pits at the entry line – or just after it, if the box call came late or the car ran wide
+      if (pit.req && !player.retired && player.sLoc >= PIT_IN_S && player.sLoc < PIT_IN_S + 80) startPit();
     }
     const done = Math.max(0, Math.floor(player.sUn / LEN));
     if (done > completed && !player.retired) {
