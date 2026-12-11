@@ -1,6 +1,5 @@
 import pandas as pd
 import streamlit as st
-from fastf1 import utils as ff1_utils
 
 from src import charts, f1_data
 from src.f1_data import fmt_laptime
@@ -49,9 +48,7 @@ for d in picked:
         st.warning(f"No valid timed lap for {d}.")
         continue
     try:
-        tel = lap.get_telemetry()  # car data + position, merged, with Distance
-        if "Distance" not in tel:
-            tel = tel.add_distance()
+        tel = f1_data.lap_telemetry(lap)  # car data + position, merged, with Distance
         lap_objs[d], tels[d] = lap, tel
     except Exception as exc:
         st.warning(f"Telemetry unavailable for {d}: {exc}")
@@ -78,7 +75,7 @@ with tab_tr:
     if len(lap_objs) >= 2:
         comp_code = list(lap_objs)[1]
         try:
-            d_series, ref_tel, _ = ff1_utils.delta_time(lap_objs[ref_code], lap_objs[comp_code])
+            d_series, ref_tel, _ = f1_data.delta_time(lap_objs[ref_code], lap_objs[comp_code])
             delta = (d_series, ref_tel, comp_code, ref_code)
             st.caption(f"Δ time: {comp_code} relative to {ref_code} (positive = {comp_code} slower)")
         except Exception:

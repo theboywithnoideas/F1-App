@@ -10,6 +10,8 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+from src import openf1_session
+
 CACHE_DIR = Path(os.environ.get("FASTF1_CACHE", Path(__file__).resolve().parent.parent / "cache"))
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 fastf1.Cache.enable_cache(str(CACHE_DIR))
@@ -41,27 +43,63 @@ def past_events(year: int) -> pd.DataFrame:
     return sched[start <= now]
 
 
+def _f1tv_login() -> bool:
+    """F1's timing archive needs an F1 TV subscription since Oct 2026. If F1_USERNAME / F1_PASSWORD are in
+    the secrets, FastF1 signs in with them; otherwise timing comes from OpenF1 (src/openf1_session.py)."""
+    for name in ("F1_USERNAME", "F1_PASSWORD"):
+        try:
+            if name in st.secrets and not os.environ.get(name):
+                os.environ[name] = str(st.secrets[name])
+        except Exception:
+            pass
+    return bool(os.environ.get("F1_USERNAME") and os.environ.get("F1_PASSWORD"))
+
+
+def _has_laps(session) -> bool:
+    try:
+        return session.laps is not None and len(session.laps) > 0
+    except Exception:
+        return False
+
+
 @st.cache_resource(max_entries=4, show_spinner=False)
 def load_session(year: int, gp, session_type: str, telemetry: bool = True):
     """Loads an F1 session (cached in memory + on disk)."""
     session = fastf1.get_session(year, gp, session_type)
-    session.load(laps=True, telemetry=telemetry, weather=True, messages=True)
-    # FastF1 doesn't raise when a session has no data (future race, timing not published yet, or the
-    # source was down): it just leaves .laps unloaded. Raise so the empty session isn't cached.
-    try:
-        laps = session.laps
-    except Exception:
-        laps = None
-    if laps is None or len(laps) == 0:
+    if _f1tv_login():
+        session.load(laps=True, telemetry=telemetry, weather=True, messages=True)
+        if _has_laps(session):
+            return session
+    else:
+        # schedule + results (Jolpica) still load without a login; skip F1's locked timing archive
+        session.load(laps=False, telemetry=False, weather=False, messages=False)
+    openf1_session.fill(session, CACHE_DIR, telemetry)
+    # Raise when there's no data (future race, timing not published yet) so the empty session isn't cached.
+    if not _has_laps(session):
         raise RuntimeError("no timing data has been published for this session")
     return session
+
+
+def lap_telemetry(lap, frequency=None):
+    """Car data + position for one lap, merged, with Distance. Same as Lap.get_telemetry() minus
+    'driver ahead', which would download every other car's telemetry too."""
+    car = lap.get_car_data()
+    try:
+        tel = car.merge_channels(lap.get_pos_data(), frequency=frequency)
+    except Exception:
+        tel = car
+    tel = tel.add_distance()
+    try:
+        tel = tel.add_relative_distance()
+    except Exception:
+        pass
+    return tel
 
 
 def get_race_telemetry(session, driver_code: str) -> pd.DataFrame:
     """Gets the fastest lap telemetry for a specific driver."""
     lap = session.laps.pick_drivers(driver_code).pick_fastest()
-    tel = lap.get_telemetry()
-    return tel if "Distance" in tel else tel.add_distance()
+    return lap_telemetry(lap)
 
 
 def driver_color(session, code: str) -> str:
@@ -87,10 +125,18 @@ def team_color_ff1(session, team: str) -> str:
 
 
 def driver_order(session) -> list[str]:
+    """Drivers who took part (have laps), in result order."""
+    try:
+        drove = set(session.laps["Driver"].dropna().unique().tolist())
+    except Exception:
+        drove = set()
     res = session.results
     if res is not None and not res.empty:
-        return [a for a in res.sort_values("Position")["Abbreviation"].tolist() if isinstance(a, str)]
-    return sorted(session.laps["Driver"].dropna().unique().tolist())
+        order = [a for a in res.sort_values("Position")["Abbreviation"].tolist() if isinstance(a, str)]
+        if drove:
+            order = [a for a in order if a in drove] + sorted(drove - set(order))
+        return order
+    return sorted(drove)
 
 
 def rotate(xy: np.ndarray, angle_deg: float) -> np.ndarray:
@@ -99,11 +145,50 @@ def rotate(xy: np.ndarray, angle_deg: float) -> np.ndarray:
     return np.matmul(xy, rot)
 
 
+class _RefLap:
+    """Stands in for a Lap in CircuitInfo.add_marker_distance, using the single-car telemetry."""
+
+    def __init__(self, lap):
+        self.lap = lap
+
+    def get_telemetry(self, frequency=None):
+        return lap_telemetry(self.lap, frequency=frequency)
+
+
+@st.cache_resource(max_entries=8, show_spinner=False)
+def _circuit_info_cached(year: int, circuit_key: int, _session):
+    from fastf1.mvapi import get_circuit_info
+
+    ci = get_circuit_info(year=year, circuit_key=circuit_key)
+    if ci is not None:
+        try:
+            ci.add_marker_distance(reference_lap=_RefLap(_session.laps.pick_fastest()))
+        except Exception:
+            pass
+    return ci
+
+
 def circuit_info(session):
+    """Corners, marshal sectors and map rotation (MultiViewer data via FastF1)."""
     try:
-        return session.get_circuit_info()
+        circ = session.session_info["Meeting"]["Circuit"]
+        key = int(circ["Key"])
+        if key == 149 and circ.get("ShortName") == "Mugello":
+            key = 146
+        return _circuit_info_cached(int(session.event.year), key, session)
     except Exception:
         return None
+
+
+def delta_time(ref_lap, comp_lap):
+    """Gap of comp_lap to ref_lap along the lap (s, positive = comp slower).
+    Returns (delta, ref_tel, comp_tel) like the removed fastf1.utils.delta_time."""
+    ref = ref_lap.get_car_data(interpolate_edges=True).add_distance()
+    comp = comp_lap.get_car_data(interpolate_edges=True).add_distance()
+    rt = ref["Time"].dt.total_seconds().to_numpy()
+    ct = comp["Time"].dt.total_seconds().to_numpy()
+    comp_on_ref = np.interp(ref["Distance"].to_numpy(), comp["Distance"].to_numpy(), ct)
+    return pd.Series(comp_on_ref - rt, index=ref.index), ref, comp
 
 
 def td_seconds(s: pd.Series) -> pd.Series:
