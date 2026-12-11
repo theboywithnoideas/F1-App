@@ -952,9 +952,7 @@ function collideGhosts() {
   for (const g of ghosts) {
     if (g.me || !g.active) continue;
     if (Math.abs(g.x - P.x) > 12 || Math.abs(g.y - P.y) > 12) continue;
-    // the real cars can't react: one arriving from behind would have gone round you, so it passes through
-    // same for one that is quicker than you (it's overtaking – the real driver would have avoided you)
-    if ((g.x - P.x) * ch + (g.y - P.y) * sh < 0 || g.v > P.vx + 2) continue;
+    // every car is solid – cars behind you steer round or back off (avoidPlayer), so a hit is a real one
     const gc = [-1.8, 0, 1.8].map((o) => [g.x + Math.cos(g.h) * o, g.y + Math.sin(g.h) * o]);
     let best = null;
     for (let ia = 0; ia < 3; ia++) for (const b of gc) {
@@ -1768,15 +1766,54 @@ function finish(dnf = false) {
 }
 
 // ===================================================================== main loop
+// The real cars replay their race, so they can't see you. When one comes up behind you it now drives round
+// you if there's room (g.dodge, metres sideways) or backs off and waits (g.lag, metres behind its real
+// position) – then gradually makes the time back. So every car is solid from every direction.
+const CAR_GAP = 7.5, CAR_SEP = 2.6;
+function avoidPlayer(g, st, dt) {
+  g.lag = g.lag || 0; g.dodge = g.dodge || 0;
+  const P = player, pv = Math.max(0, P.vx);
+  const s = st.s - g.lag, gap = P.sUn - s;                 // > 0: you are ahead of this car
+  const onTrack = Math.abs(st.d) < HALF + 1 && !(simT - g.pitT < 30);
+  const closing = st.v - pv, look = 10 + Math.max(0, closing) * 1.6;
+  let want = 0, hold = false;
+  if (onTrack && !P.retired && !pit.active && gap > -3 && gap < look) {
+    const sep = st.d + g.dodge - P.d;
+    if (Math.abs(sep) < CAR_SEP + 0.3) {
+      const lim = HALF - 1.0;
+      let side = Math.sign(sep) || (P.d > 0 ? -1 : 1);
+      let tgt = P.d + side * (CAR_SEP + 0.4);
+      if (Math.abs(tgt) > lim) { side = -side; tgt = P.d + side * (CAR_SEP + 0.4); }
+      if (Math.abs(tgt) <= lim) want = tgt - st.d; else hold = true;   // no room either side: wait behind
+      if (gap > 0 && Math.abs(sep) < CAR_SEP - 0.4) hold = hold || gap < CAR_GAP + Math.max(0, closing) * 0.5;
+    } else want = g.dodge;   // keep the line we picked while we're alongside
+  }
+  // sideways at up to 5 m/s, then drift back to the real line
+  const rate = (want !== 0 ? 5 : 1.8) * dt;
+  g.dodge += clamp(want - g.dodge, -rate, rate);
+  if (hold && gap > 0) {
+    // brake to your speed and keep a car length or so – never closer than CAR_GAP
+    const vAllow = pv + Math.max(0, gap - CAR_GAP) * 1.2;
+    if (st.v > vAllow) g.lag += (st.v - vAllow) * dt;
+    g.lag = Math.max(g.lag, st.s - (P.sUn - CAR_GAP));
+  } else if (g.lag > 0) {
+    const clearAhead = gap < -8 || gap > look + 5 || Math.abs(st.d + g.dodge - P.d) > CAR_SEP + 0.6;
+    if (clearAhead) g.lag = Math.max(0, g.lag - dt * Math.min(4, 0.06 * st.v));   // makes the time back slowly
+  }
+}
 function updateGhosts(dt = 0) {
   for (const g of ghosts) {
     const st = ghostAt(g, simT);
     if (!st) { g.active = false; if (g.mesh) g.mesh.visible = false; continue; }
-    const p = trackAt(st.s), dd = clamp(st.d, -wallAt(p.i, -1) + 1.5, wallAt(p.i, 1) - 1.5);
-    const ahead = trackAt(st.s + 6);
+    if (!g.me && dt > 0) avoidPlayer(g, st, dt);
+    const lag = g.me ? 0 : g.lag || 0, dodge = g.me ? 0 : g.dodge || 0;
+    const sNow = st.s - lag, dNow = st.d + dodge;
+    const p = trackAt(sNow), dd = clamp(dNow, -wallAt(p.i, -1) + 1.5, wallAt(p.i, 1) - 1.5);
+    const ahead = trackAt(sNow + 6);
     g.x = p.x + p.nx * dd; g.y = p.y + p.ny * dd;
     g.h = Math.atan2((ahead.y + ahead.ny * dd) - g.y, (ahead.x + ahead.nx * dd) - g.x);
-    g.v = st.v; g.curS = st.s; g.active = true;
+    g.v = lag > (g.prevLag || 0) ? Math.max(0, st.v - (lag - g.prevLag) / Math.max(dt, 1e-3)) : st.v;
+    g.prevLag = lag; g.curS = sNow; g.active = true;
     if (g.mesh) {
       g.mesh.visible = true;
       const gz = TM.on ? groundZ(g.x, g.y) : NaN;

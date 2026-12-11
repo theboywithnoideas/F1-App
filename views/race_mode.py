@@ -151,6 +151,8 @@ with st.expander("How it works"):
         "control and the rears spin up; carry too much speed and the car will spin.\n"
         "- **Grip**: the racing line has the most grip – off it the tarmac is dusty and full of marbles. "
         "Braking while turning shares the tyre's grip, so trail-braking too hard locks a front or spins you.\n"
+        "- **Other cars** are solid. They replay their real race, but one that comes up behind you drives round "
+        "you, or backs off if there's no room, then makes the time back. Run into one and you'll take damage.\n"
         "- **Run-off**: gravel bogs you down fast (dust, stones, dirty tyres for half a lap) and can beach the "
         "car (press **R** for the marshals); grass is slippery; kerbs rumble and unsettle the car. "
         "Silverstone uses the real circuit with its real gravel traps and barriers.\n"
