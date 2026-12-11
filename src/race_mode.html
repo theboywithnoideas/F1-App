@@ -789,8 +789,8 @@ function physics(dt) {
   if (P.retired) { P.vx *= 1 - dt * 1.5; P.vy *= 1 - dt * 3; P.r *= 1 - dt * 3; integrate(dt); return; }
   const vx = P.vx, vy = P.vy, r = P.r;
   const sgn = vx >= 0 ? 1 : -1;
-  // off the racing line the tarmac is dusty and covered in marbles: up to 11 % less grip at the edges
-  const lineGrip = P.surf === SURF.ROAD || P.surf === SURF.KERB ? 1 - 0.11 * smooth01((Math.abs(P.d) - 2.5) / 5) : 1;
+  // off the racing line the tarmac is dusty and covered in marbles: up to 6 % less grip at the edges
+  const lineGrip = P.surf === SURF.ROAD || P.surf === SURF.KERB ? 1 - 0.06 * smooth01((Math.abs(P.d) - 3) / 5) : 1;
   const tg = tyreGrip() * (SURF_GRIP[P.surf] || 1) * lineGrip * (1 - 0.12 * P.tyre.dirt) * (0.85 + 0.15 * P.dmg.susp);
   const DF = 0.5 * RHO * CAR.cla * vx * vx;
   let Fzf = CAR.m * G * CAR.b / CAR.wb + DF * CAR.bal * frontAero() - CAR.m * P.axs * CAR.h / CAR.wb;
@@ -801,25 +801,31 @@ function physics(dt) {
   const delta = clamp(P.steer + bias, -1, 1) * maxSteer(Math.abs(vx));
 
   let drive = P.thr > 0.01 ? P.thr * Math.min(CAR.P / Math.max(Math.abs(vx), 7), 26000) : 0;
+  // friction circle: grip already used for cornering (last step) isn't all there for braking or traction
+  const room = (lat) => Math.sqrt(Math.max(0.3, 1 - (0.8 * (lat || 0)) ** 2));
+  const limF = capF * room(P.latF), limR = capR * room(P.latR);
   let bF = 0, bR = 0, rev = 0;
   if (P.brk > 0.01) {
     if (vx > 0.5) {
       let bt = P.brk * CAR.brake;
-      if (!P.brkAnalog) {   // keyboard: pressure follows the grip limit with a lag, like a driver bleeding off the brake
-        // it brakes to the straight-line limit: brake while turning, over a bump or onto a dusty patch and it locks
-        const want = Math.min(CAR.brake, 0.99 * Math.min(capF / 0.6, capR / 0.4));
-        P.kbdBrk = P.kbdBrk == null || P.brk < 0.05 ? want : P.kbdBrk + (want - P.kbdBrk) * Math.min(1, dt / 0.3);
+      if (!P.brkAnalog) {   // keyboard: pressure follows the grip left (cornering included) with a lag, like a
+        // driver bleeding off the brake – only a sudden turn-in on the brakes or a dusty patch locks a wheel.
+        // Rear gets a margin so the fronts lock first (understeer) rather than the rear (spin), as in a real car.
+        const want = Math.min(CAR.brake, 0.97 * Math.min(limF / 0.6, 0.9 * limR / 0.4));
+        // eases off quickly when the corner loads the tyres, builds back up slowly
+        P.kbdBrk = P.kbdBrk == null || P.brk < 0.05 ? want : P.kbdBrk + (want - P.kbdBrk) * Math.min(1, dt / (want < P.kbdBrk ? 0.07 : 0.3));
         bt = P.brk * P.kbdBrk;
       }
       bF = bt * 0.6; bR = bt * 0.4;
+      // keyboard: rears never lock, and ease off as the corner loads them so the tail stays planted –
+      // too much brake while turning washes the nose wide instead of spinning you
+      if (!P.brkAnalog) bR = Math.min(bR, limR * (0.95 - 0.55 * smooth01(((P.latR || 0) - 0.15) / 0.4)));
     }
     else if (P.thr < 0.05) rev = -2600 * P.brk;
   }
-  // friction circle: grip already used for cornering (last step) isn't there for braking or traction
-  const room = (lat) => Math.sqrt(Math.max(0.12, 1 - (0.92 * (lat || 0)) ** 2));
-  const limF = capF * room(P.latF), limR = capR * room(P.latR);
   if (A.abs) { bF = Math.min(bF, 0.96 * limF); bR = Math.min(bR, 0.96 * limR); }
-  if (A.tc) drive = Math.min(drive, 0.92 * limR);
+  // TC also leaves the rears enough grip to hold the corner (no power oversteer with it on)
+  if (A.tc) drive = Math.min(drive, 0.92 * limR, capR * Math.sqrt(Math.max(0.06, 1 - (P.latR || 0) ** 2)) * 0.9);
   P.lockF = bF > limF && vx > 4;
   P.lockR = bR > limR && vx > 4;
   P.wspin = drive > limR && !P.lockR;
@@ -850,10 +856,8 @@ function physics(dt) {
   let rdot = (CAR.a * (FyF * cd + FxF * sd) - CAR.b * FyR) / CAR.iz;
   if (A.stab && w > 0) {   // pulls yaw rate toward what the tyres can hold – reduces (doesn't remove) spins
     const rKin = vx * Math.tan(delta) / CAR.wb, rMax = (capF + capR) / CAR.m / Math.max(Math.abs(vx), 5);
-    // gentle, and it gives up once the car is really sliding (> ~20° of sideslip) – you can still spin
-    const beta = Math.abs(Math.atan2(vy, Math.max(Math.abs(vx), 1))), gain = beta < 0.35 ? 1 : 0.25;
-    rdot += (clamp(rKin, -rMax, rMax) - r) * 2.2 * gain;
-    ay -= vy * 0.6 * gain;
+    rdot += (clamp(rKin, -rMax, rMax) - r) * 4.0;
+    ay -= vy * 1.2;
   }
   P.vx += ax * dt;
   if (vx > 0 && P.vx < 0 && P.brk > 0.01) P.vx = 0;
@@ -1499,11 +1503,27 @@ function driverWatch() {
 }
 function onLapStart(lapNum) {   // lapNum = race lap now beginning
   const rp = myRealPits.find((p) => p.lap === lapNum);
-  if (rp && !notes.realPitAsked.has(lapNum) && !pit.req && pit.stops === 0) {
+  if (rp && !notes.realPitAsked.has(lapNum) && !pit.req) {
     notes.realPitAsked.add(lapNum);
     askBox(`On the day we boxed this lap${rp.compound ? ` for ${COMP(rp.compound).name}s` : ''}. Box?`, 'strategy');
     if (rp.compound) pit.choice = rp.compound;
+    return;
   }
+  const soon = myRealPits.find((p) => p.lap === lapNum + 1);   // heads-up a lap early
+  if (soon && completed + 1 < targetLaps) setTimeout(() => say(`Plan is to box next lap${soon.compound ? ` for ${COMP(soon.compound).name}s` : ''}. Stand by.`, 'radio', 2), 4000);
+}
+function raceStartRadio() {   // strategy brief once the race is under way – asks straight away if we pitted on this lap
+  if (D.solo) return;
+  const last = D.startLap + targetLaps - 1;
+  const inWin = myRealPits.filter((p) => p.lap >= D.startLap && p.lap <= last);
+  if (myRealPits.some((p) => p.lap === D.startLap)) { onLapStart(D.startLap); return; }
+  if (inWin.length) {
+    const p = inWin[0];
+    say(`Strategy: on the day we boxed on lap ${p.lap}${p.compound ? ` for ${COMP(p.compound).name}s` : ''}. I'll call it. Press B to box any time.`, 'radio', 2);
+  } else if (player.tyre.wear > 0.5 && targetLaps >= 2) {
+    askBox(`These ${COMP(player.tyre.c).name}s are ${player.tyre.wear > 0.7 ? 'well past their best' : 'getting old'}. Box this lap for ${COMP(suggestCompound()).name}s, or stay out?`, 'wear');
+  }
+  if (player.tyre.wear > 0.72) notes.wear70 = true;   // already asked above – don't nag again straight away
 }
 
 // ===================================================================== HUD
@@ -1719,11 +1739,12 @@ function countdown() {
     setTimeout(() => {
       L5.forEach((l) => l.classList.remove('on')); $('lights').style.display = 'none'; racing = true;
       banner('GO GO GO!', '#1f9d55', 1000); say(`And it's lights out and away they go!`, 'comm', 3);
+      setTimeout(raceStartRadio, 9000);
     }, 700 * 5 + 600 + Math.random() * 900);
   } else {
     say(`We join the race on lap ${D.startLap}, ${ME} running in P${startPos} on ${COMP(player.tyre.c).name}s.`, 'comm', 2);
     [3, 2, 1].forEach((n, i) => setTimeout(() => banner(String(n), '#333333', 600), i * 800));
-    setTimeout(() => { racing = true; banner('GO!', '#1f9d55', 800); }, 2400);
+    setTimeout(() => { racing = true; banner('GO!', '#1f9d55', 800); setTimeout(raceStartRadio, 5000); }, 2400);
   }
 }
 
