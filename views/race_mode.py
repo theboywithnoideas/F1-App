@@ -85,6 +85,9 @@ with st.spinner(f"Loading {year} R{rnd} {sess_name} timing data (first load can 
         session = f1_data.load_session(year, rnd, sess_name, True)
         laps = session.laps
     except Exception as exc:
+        if f1_data.is_rate_limited(exc):
+            st.warning(f1_data.RATE_LIMIT_MSG)
+            st.stop()
         session, laps, load_err = None, None, str(exc)
 if session is None or laps is None or laps.empty:
     free_drive(load_err if session is None else "no laps in this session")

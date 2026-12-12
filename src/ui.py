@@ -34,6 +34,9 @@ def session_picker(session_filter: tuple[str, ...] | None = None, key_prefix: st
     try:
         events = f1_data.past_events(year)
     except Exception as exc:
+        if f1_data.is_rate_limited(exc):
+            box.warning(f1_data.RATE_LIMIT_MSG)
+            st.stop()
         box.error(f"Could not load the {year} schedule: {exc}")
         st.stop()
     if events.empty:
@@ -59,6 +62,9 @@ def load_or_stop(year: int, rnd: int, sess: str, telemetry: bool = True):
         try:
             return f1_data.load_session(year, rnd, sess, telemetry)
         except Exception as exc:
+            if f1_data.is_rate_limited(exc):
+                st.warning(f1_data.RATE_LIMIT_MSG)
+                st.stop()
             st.info(f"🕒 No data for {year} round {rnd} · {sess} yet ({exc}). Timing data usually appears "
                     "30–60 minutes after a session ends – try again later or pick an earlier race in the sidebar.")
             st.stop()

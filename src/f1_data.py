@@ -6,9 +6,12 @@ import os
 from pathlib import Path
 
 import fastf1
+import fastf1._api as _ff1_api
 import numpy as np
 import pandas as pd
 import streamlit as st
+
+from fastf1.exceptions import RateLimitExceededError
 
 from src import openf1_session
 
@@ -53,6 +56,31 @@ def _f1tv_login() -> bool:
         except Exception:
             pass
     return bool(os.environ.get("F1_USERNAME") and os.environ.get("F1_PASSWORD"))
+
+
+def _skip_without_login(fn):
+    """F1's archive answers SessionInfo / DriverList with 401 unless signed in, and FastF1 then retries on its
+    mirror (404). Those 4 failed calls aren't cached, so every session load repeated them – and they count towards
+    FastF1's 500 calls/h limit, which every visitor of the app shares. Without a login, skip them: FastF1 treats
+    the error as 'no data' (same as the 401) and OpenF1 supplies the session info and driver list instead."""
+    def wrapped(path, *args, **kwargs):
+        if kwargs.get("livedata") is None and not _f1tv_login():
+            raise RuntimeError("F1 timing archive needs an F1 TV login – using OpenF1 instead")
+        return fn(path, *args, **kwargs)
+    return wrapped
+
+
+for _name in ("session_info", "driver_info"):
+    setattr(_ff1_api, _name, _skip_without_login(getattr(_ff1_api, _name)))
+
+
+def is_rate_limited(exc: BaseException) -> bool:
+    return isinstance(exc, RateLimitExceededError) or "calls/h" in str(exc)
+
+
+RATE_LIMIT_MSG = ("⏳ **Too many data requests this hour.** FastF1 allows 500 calls an hour (200 to the results "
+                  "API), shared by everyone using this app. Sessions already loaded still work. Try another one "
+                  "in a few minutes.")
 
 
 def _has_laps(session) -> bool:
