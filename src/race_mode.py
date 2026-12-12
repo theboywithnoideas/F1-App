@@ -130,10 +130,18 @@ def _ghost_track(pos: pd.DataFrame, drv_laps: pd.DataFrame, grid: np.ndarray, t0
 
     sg = np.interp(grid, t, s_un, left=np.nan, right=np.nan)
     dg = np.interp(grid, t, d, left=np.nan, right=np.nan)
+    gone = np.zeros(len(grid), dtype=bool)
     if len(lap_end):
-        gone = grid > lap_end[-1] + 15  # retired or finished: remove the car
-        sg[gone] = np.nan
-        dg[gone] = np.nan
+        gone |= grid > lap_end[-1] + 15  # retired or finished: remove the car
+    # a car that stops and never moves again (retired, parked by the track or in the garage) is taken away
+    # 8 s after it stopped – including cars that retired before finishing a lap, which have no lap_end at all.
+    # Cars that wait and then go again (red-flag queue, long pit stop) stay.
+    v = np.abs(np.diff(s_un)) / np.maximum(np.diff(t), 1e-3)
+    moving = np.nonzero(v > 1.0)[0]
+    last_move = t[moving[-1] + 1] if len(moving) else -np.inf
+    gone |= grid > last_move + 8
+    sg[gone] = np.nan
+    dg[gone] = np.nan
     return sg, dg
 
 
@@ -232,6 +240,7 @@ def build_payload(session, player: str, start_lap: int, n_laps: int) -> dict:
     return {
         "pitSide": pit_side or -1.0,
         "events": events,
+        "marshal": _marshal_sectors(ci, pts, s_pts, length) if ci is not None else [],
         "event": f"{session.event['EventName']} {session.event.year} · {session.name}",
         "track": {
             "pts": np.round(pts, 2).tolist(),
@@ -296,34 +305,93 @@ def _retirements(session, laps, t0s: float, t1s: float) -> list[dict]:
     return out
 
 
+def _num(v):
+    try:
+        return None if v is None or pd.isna(v) else int(float(v))
+    except (TypeError, ValueError):
+        return None
+
+
 def _race_control(session, t0s: float, t1s: float) -> list[dict]:
-    out = []
+    """Race control messages in the race window. Flags keep their scope: whole track (green, red, SC, VSC,
+    chequered), one marshal sector (yellow, double yellow, clear) or one driver (blue, black-and-white).
+    Flags already out when the window starts are replayed at t=0 so the game starts in the right state."""
+    out, pre = [], {}
     rc = getattr(session, "race_control_messages", None)
     if rc is None or rc.empty or not hasattr(session, "t0_date"):
         return out
     for r in rc.itertuples():
         msg = str(r.Message or "")
         cat = str(getattr(r, "Category", "") or "")
-        flag = str(getattr(r, "Flag", "") or "")
+        flag = str(getattr(r, "Flag", "") or "").upper()
         scope = str(getattr(r, "Scope", "") or "")
-        keep = (cat == "SafetyCar" or flag in ("RED", "CHEQUERED") or (flag == "GREEN" and scope == "Track")
-                or any(k in msg for k in ("PENALTY", "UNDER INVESTIGATION", "DRS ENABLED", "DRS DISABLED",
-                                          "TRACK CLEAR", "VIRTUAL SAFETY CAR")))
-        if not keep:
+        sector = _num(getattr(r, "Sector", None))
+        ev = None
+        if cat == "SafetyCar" or "SAFETY CAR" in msg:
+            if "VIRTUAL" in msg and "DEPLOYED" in msg:
+                ev = {"kind": "vsc"}
+            elif "DEPLOYED" in msg:
+                ev = {"kind": "sc"}
+            elif "ENDING" in msg or "IN THIS LAP" in msg:
+                ev = {"kind": "scend"}
+        elif flag in ("YELLOW", "DOUBLE YELLOW", "CLEAR") and scope == "Sector" and sector:
+            ev = {"kind": {"YELLOW": "yellow", "DOUBLE YELLOW": "dyellow", "CLEAR": "clear"}[flag], "sector": sector}
+        elif flag in ("YELLOW", "DOUBLE YELLOW") and scope == "Track":
+            ev = {"kind": "yellow" if flag == "YELLOW" else "dyellow", "sector": 0}   # 0 = whole track
+        elif flag == "RED":
+            ev = {"kind": "red"}
+        elif flag == "GREEN" or "TRACK CLEAR" in msg:
+            ev = {"kind": "green"}
+        elif flag == "CHEQUERED":
+            ev = {"kind": "chequered"}
+        elif flag in ("BLUE", "BLACK AND WHITE") and scope == "Driver":
+            num = _num(getattr(r, "RacingNumber", None))
+            try:
+                code = session.get_driver(str(num))["Abbreviation"] if num is not None else None
+            except Exception:
+                code = None
+            ev = {"kind": "blue" if flag == "BLUE" else "bw", "code": code}
+        elif any(k in msg for k in ("PENALTY", "UNDER INVESTIGATION", "DRS ENABLED", "DRS DISABLED")):
+            ev = {"kind": "info"}
+        if ev is None:
             continue
         try:
             t = (pd.Timestamp(r.Time) - pd.Timestamp(session.t0_date)).total_seconds() - t0s
         except Exception:
             continue
-        if 0 <= t <= t1s - t0s:
-            kind = "sc" if "SAFETY CAR" in msg and "DEPLOYED" in msg else (
-                "vsc" if "VIRTUAL SAFETY CAR DEPLOYED" in msg else (
-                    "red" if flag == "RED" else ("green" if "ENDING" in msg or flag == "GREEN" or "CLEAR" in msg
-                                                 else "info")))
-            if "VIRTUAL" in msg and "DEPLOYED" in msg:
-                kind = "vsc"
-            out.append({"t": round(t, 1), "type": "rc", "kind": kind, "msg": msg})
+        ev.update(t=round(t, 1), type="rc", msg=msg)
+        if t < 0:   # remember the latest state of each flag before the window, replay it at the start
+            if ev["kind"] in ("yellow", "dyellow", "clear"):
+                pre[("sec", ev["sector"])] = ev
+            elif ev["kind"] in ("sc", "vsc", "scend", "red", "green"):
+                pre["track"] = ev
+            continue
+        if t <= t1s - t0s:
+            out.append(ev)
+    for ev in pre.values():
+        if ev["kind"] not in ("clear", "scend", "green"):
+            out.append(dict(ev, t=0.0, msg=""))
     return out
+
+
+def _marshal_sectors(ci, pts, s_pts, length) -> list[dict]:
+    """Marshal sector starts as distance along our centreline (from the circuit's X/Y, units auto-detected)."""
+    try:
+        ms = ci.marshal_sectors
+        if ms is None or ms.empty:
+            return []
+        best = None
+        for scale in (1.0, 0.1):
+            s, d = project(ms["X"].to_numpy(float) * scale, ms["Y"].to_numpy(float) * scale, pts, s_pts, length)
+            err = float(np.median(np.abs(d)))
+            if best is None or err < best[0]:
+                best = (err, s)
+        if best[0] > 40:
+            return []
+        return sorted(({"n": int(n), "s": round(float(s), 1)} for n, s in zip(ms["Number"], best[1])),
+                      key=lambda m: m["s"])
+    except Exception:
+        return []
 
 
 def _layouts() -> dict:
@@ -368,6 +436,7 @@ def build_solo_payload(year: int, event_name: str, location: str, country: str, 
         "solo": True,
         "pitSide": -1.0,
         "events": [],
+        "marshal": [],
         "event": f"{event_name} {year} · Free drive",
         "track": {"pts": np.round(pts, 2).tolist(), "length": float(lay["length"]),
                   "rotation": float(lay.get("rotation") or 0.0)},

@@ -62,6 +62,8 @@
     padding: 6px 22px; border-radius: 8px; display: none; text-shadow: 0 2px 6px #000; white-space: nowrap; }
   #flag { top: 10px; left: 50%; transform: translateX(-50%); font-weight: 900; padding: 4px 16px; border-radius: 6px;
     display: none; color: #000; letter-spacing: 1px; }
+  #sflag { top: 44px; left: 50%; transform: translateX(-50%); font-weight: 900; font-size: 13px; padding: 3px 14px;
+    border-radius: 6px; display: none; color: #000; letter-spacing: 1px; white-space: nowrap; }
   #comm { bottom: 40px; left: 50%; transform: translateX(-50%); max-width: 60%; font-size: 15px; text-align: center;
     background: rgba(14, 17, 23, .85); border-radius: 8px; padding: 6px 14px; display: none; }
   #radio { right: 10px; top: 46%; width: 250px; font-size: 13px; display: none; border-left: 4px solid #E10600; }
@@ -111,6 +113,7 @@
   </div></div>
   <canvas id="map" class="hud panel" width="210" height="210"></canvas>
   <div id="flag" class="hud"></div>
+  <div id="sflag" class="hud"></div>
   <div id="banner" class="hud"></div>
   <div id="radio" class="hud panel"><div class="h" id="radioH">📻 TEAM RADIO</div><div id="radioT"></div><div class="ask" id="radioAsk"></div></div>
   <div id="comm" class="hud"></div>
@@ -331,7 +334,7 @@ if (D.trackModel) {
     fitTrack();
     if (TM.offTrack < 3.5) {
       TM.on = true; TM.group = gltf.scene;
-      setTimeout(() => { try { pitRoad(); } catch (e) { console.warn('pit road', e); } }, 1500);
+      setTimeout(() => { try { pitRoad(); placePanels(); } catch (e) { console.warn('pit road', e); } }, 1500);
       // elevation from the model along the line (GPS heights are much rougher)
       const zs = new Float64Array(N); let off = [], nan = 0;
       for (let i = 0; i < N; i++) { const z = groundZ(PX[i], PY[i]); zs[i] = z; if (z === z) off.push(z - PZ[i]); else nan++; }
@@ -1802,7 +1805,6 @@ function pump() {
 
 // ===================================================================== race events & commentary logic
 let evIdx = 0, flagState = '', lastOrder = null, lastGhostComment = -99;
-while (evIdx < D.events.length && D.events[evIdx].t < 0.5) evIdx++;
 const notes = { wear50: false, wear70: false, wear90: false, flat: false, spin: false, spinT: 0, lock: -99, realPitAsked: new Set(), pb: Infinity };
 function myPos() { return standings().run.findIndex((r) => r.me) + 1; }
 function posOf(code) { return standings().run.findIndex((r) => r.code === code) + 1; }
@@ -1816,7 +1818,114 @@ function setFlag(kind) {
   if (style) { f.textContent = style[0]; f.style.background = style[1]; f.style.display = 'block'; flagState = kind; }
   else { f.style.display = 'none'; flagState = ''; }
 }
+// ---- marshal-sector flags (from the real race control messages): yellow / double yellow per sector, green
+// once it's cleared, blue when a leader is about to lap you. Light panels by the track at every sector start.
+const MS = (D.marshal || []).slice().sort((a, b) => a.s - b.s);
+const flags = { sec: new Map(), green: new Map(), all: '', penalty: 0, pass: null };
+function sectorAt(s) {
+  if (!MS.length) return 0;
+  const sl = mod(s, LEN);
+  let k = MS.length - 1;
+  for (let i = 0; i < MS.length; i++) if (MS[i].s <= sl) k = i;
+  return MS[k].n;
+}
+const PANELS = MS.map((m) => {   // marshal light panel on a post, outside the barrier on the left
+  const p = trackAt(m.s + 3), o = Math.min(wallAt(p.i, 1), 30) + 1.2;
+  const g = new THREE.Group();
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.4, 0.12), new THREE.MeshStandardMaterial({ color: 0x333333 }));
+  post.position.y = 1.2; g.add(post);
+  const mat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+  const face = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.8, 1.3), mat); face.position.y = 2.6; g.add(face);
+  scene.add(g);
+  return { n: m.n, s: m.s, mat, g };
+});
+function placePanels() {   // again once a circuit model has set the real barrier distances
+  for (const pn of PANELS) {
+    const p = trackAt(pn.s + 3), o = Math.min(wallAt(p.i, 1), 30) + 1.2;
+    const gz = TM.on ? groundZ(p.x + p.nx * o, p.y + p.ny * o) : NaN;
+    pn.g.position.copy(W(p.x + p.nx * o, p.y + p.ny * o, gz === gz ? gz : p.z)); pn.g.rotation.y = Math.atan2(p.ty, p.tx);
+  }
+}
+placePanels();
+const FLAG_COL = { yellow: 0xffd400, dyellow: 0xffd400, green: 0x22c55e, red: 0xE10600, sc: 0xffd400, vsc: 0xffd400, off: 0x111111 };
+function localFlag(sec) {   // what the marshals show in this sector right now
+  if (flagState === 'red') return 'red';
+  if (flagState === 'sc' || flagState === 'vsc') return flagState;
+  const f = flags.sec.get(sec) || flags.sec.get(0);
+  if (f) return f;
+  return (flags.green.get(sec) || -1) > simT ? 'green' : '';
+}
+function updateFlags() {
+  const blink = Math.floor(simT * 2.5) % 2 === 0;
+  for (const p of PANELS) {
+    const f = localFlag(p.n), lit = f === 'dyellow' || f === 'sc' || f === 'vsc' ? blink : f === 'yellow' || f === 'red' ? blink || f === 'red' : !!f;
+    p.mat.color.setHex(f && lit ? FLAG_COL[f] : FLAG_COL.off);
+  }
+  // the flag the player is driving under
+  const sec = sectorAt(player.sLoc), f = localFlag(sec), el = $('sflag');
+  let txt = '', bg = '';
+  if (f === 'yellow') { txt = `YELLOW FLAG · SECTOR ${sec} · no overtaking`; bg = '#ffd400'; }
+  else if (f === 'dyellow') { txt = `DOUBLE YELLOW · SECTOR ${sec} · slow down, be ready to stop`; bg = '#ffd400'; }
+  else if (f === 'green') { txt = 'GREEN FLAG'; bg = '#22c55e'; }
+  // blue flag: a car a lap or more up on you is closing in behind
+  if (!txt && !D.solo) {
+    for (const g of ghosts) {
+      if (g.me || !g.active) continue;
+      const behind = player.sUn - (g.curS - LEN);   // distance it is behind you on the road, if it's a lap up
+      if (g.curS > player.sUn + LEN * 0.5 && behind > 0 && behind < 90) { txt = `BLUE FLAG · let ${g.short || g.code} through`; bg = '#2f7bff'; break; }
+    }
+  }
+  if (flags.bwUntil > simT) { txt = 'BLACK & WHITE · warning for track limits'; bg = '#e6e6e6'; }
+  el.style.display = txt ? 'block' : 'none';
+  if (txt) { el.textContent = txt; el.style.background = bg; el.style.color = bg === '#2f7bff' ? '#fff' : '#000'; }
+  // overtaking under yellow / SC / VSC: give the place back within 15 s or take a 5 s penalty
+  const caution = f === 'yellow' || f === 'dyellow' || f === 'sc' || f === 'vsc';
+  const pos = myPos();
+  if (flags.lastPos && pos < flags.lastPos && caution && !flags.pass && !pit.active) {
+    const why = f === 'sc' ? 'the safety car' : f === 'vsc' ? 'the VSC' : 'yellow flags';
+    flags.pass = { t: simT, pos: flags.lastPos, why };
+    say(`You passed a car under ${why}. Give the place back.`, 'radio', 3);
+  }
+  if (flags.pass) {
+    if (pos >= flags.pass.pos) { flags.pass = null; say('Thank you, position given back.', 'radio', 1); }
+    else if (simT - flags.pass.t > 15) {
+      const why = flags.pass.why;
+      flags.pass = null; flags.penalty += 5;
+      banner('5 SECOND PENALTY', '#E10600', 2200);
+      say(`${ME} gets a five second time penalty for overtaking under ${why}.`, 'comm', 2);
+      say(`Five second penalty, overtaking under ${why}. Keep pushing, we can make it back.`, 'radio', 3);
+    }
+  }
+  flags.lastPos = pos;
+}
+function handleFlagEvent(e) {
+  if (e.kind === 'yellow' || e.kind === 'dyellow') {
+    const was = flags.sec.get(e.sector);
+    flags.sec.set(e.sector, e.kind); flags.green.delete(e.sector);
+    if (e.kind === 'dyellow' && was !== 'dyellow' && e.t > 0.5) say(`Double yellows in sector ${e.sector}.`, 'comm', 1);
+    const near = mod((MS.find((m) => m.n === e.sector) || { s: 0 }).s - player.sLoc, LEN);
+    if (e.t > 0.5 && near < 1500) say(e.kind === 'dyellow' ? `Double yellow ahead, sector ${e.sector}. Be ready to stop.` : `Yellow flag ahead, sector ${e.sector}.`, 'radio', 2);
+    return true;
+  }
+  if (e.kind === 'clear') { if (flags.sec.delete(e.sector)) flags.green.set(e.sector, simT + 10); return true; }
+  if (e.kind === 'green') { for (const s of flags.sec.keys()) flags.green.set(s, simT + 10); flags.sec.clear(); return false; }
+  if (e.kind === 'scend') { if (flagState === 'sc') say('Safety car in this lap. Get ready for the restart.', 'radio', 2); return true; }
+  if (e.kind === 'chequered') return true;   // the player's own chequered flag comes at their finish line
+  if (e.kind === 'blue' || e.kind === 'bw') {
+    if (e.code === D.player && e.kind === 'bw') { flags.bwUntil = simT + 6; say('Black and white flag. One more track limits and it\'s a penalty.', 'radio', 2); }
+    return true;   // blue flags for you are worked out from where the cars actually are
+  }
+  return false;
+}
+// events at the very start of the window are history (no commentary) – but flags already out still apply
+while (evIdx < D.events.length && D.events[evIdx].t < 0.5) {
+  const e = D.events[evIdx++];
+  if (e.type !== 'rc') continue;
+  if (e.kind === 'yellow' || e.kind === 'dyellow') flags.sec.set(e.sector, e.kind);
+  else if (e.kind === 'sc' || e.kind === 'vsc' || e.kind === 'red') setFlag(e.kind);
+}
 function handleEvent(e) {
+  if (e.type === 'rc' && handleFlagEvent(e)) return;
   const g = byCode[e.code];
   if (e.type === 'pit') {
     if (!g || g.me) return;
@@ -2181,7 +2290,11 @@ function countdown() {
 function finish(dnf = false) {
   if (finished) return;
   finished = true; racing = false;
-  const pos = myPos();
+  let pos = myPos();
+  if (flags.penalty && !dnf) {   // time penalty: drop behind every car that finishes within that many seconds
+    const ahead = (flags.penalty / Math.max(D.refLap || 90, 30)) * LEN;
+    pos = standings().run.filter((r) => !r.me && r.s != null && r.s > player.sUn - ahead).length + 1;
+  }
   const realOrder = ghosts.filter((g) => g.active || g.me).map((g) => ({ code: g.code, s: ghostAt(g, simT)?.s ?? -1 })).sort((a, b) => b.s - a.s);
   const realPos = realOrder.findIndex((o) => o.code === D.player) + 1;
   if (!dnf) {
@@ -2191,7 +2304,7 @@ function finish(dnf = false) {
   const rows = lapTimes.map((l) => { const real = D.solo ? D.refLap : meData.realLaps[l.lap]; const delta = real && !l.partial ? (l.t - real) : null;
     return `<tr><td>Lap ${l.lap}${l.partial ? '*' : ''}</td><td>${fmt(l.t)}</td><td>${fmt(real)}</td><td style="color:${delta == null ? '#9aa0aa' : delta < 0 ? '#3ddc84' : '#ff6b6b'}">${delta == null ? '' : (delta > 0 ? '+' : '') + delta.toFixed(3)}</td></tr>`; }).join('');
   overlay(`<h1>${dnf ? '🔥 DNF – ' + player.retireReason : D.solo ? '🏁 Session complete' : '🏁 Finished P' + pos}</h1>
-    <p>${D.solo ? 'Free drive – race data for this session wasn\'t found.' : `You started P${startPos}. The real ${D.player} was ${realPos ? 'P' + realPos : 'out'} at this moment.`} Pit stops: ${pit.stops}.</p>
+    <p>${D.solo ? 'Free drive – race data for this session wasn\'t found.' : `You started P${startPos}. The real ${D.player} was ${realPos ? 'P' + realPos : 'out'} at this moment.`} Pit stops: ${pit.stops}.${flags.penalty ? ` Includes a ${flags.penalty} s time penalty (overtaking under caution).` : ''}</p>
     <table><tr><th></th><th>You</th><th>${D.solo ? 'Real fastest lap here' : 'Real ' + D.player}</th><th>Δ</th></tr>${rows}</table>
     <p style="font-size:12px">* partial lap (you joined mid-lap)</p>
     <button class="go" onclick="location.reload()">Race again ↻</button>`);
@@ -2380,6 +2493,7 @@ function step(dt) {   // one simulation tick
     const p = trackAt(player.sLoc);
     if (!pit.active && Math.abs(wrapA(player.h - Math.atan2(p.ty, p.tx))) > 2.2 && player.vx > 5) banner('⚠ WRONG WAY', '#E10600', 400);
     while (evIdx < D.events.length && D.events[evIdx].t <= simT) handleEvent(D.events[evIdx++]);
+    updateFlags();
     driverWatch();
   }
   updateGhosts(racing ? dt : 0);
